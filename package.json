@@ -1,0 +1,51 @@
+{
+  "name": "dsh-rwkv-mount",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "DeepSeek Harness provider that routes each user request through a base RWKV-7 model, mounts the state/adapter the base model chooses, and runs the task on the mounted model.",
+  "type": "module",
+  "main": "lib/index.js",
+  "files": [
+    "lib",
+    "src",
+    "scripts",
+    "cordis.patch.yml"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/*.test.ts",
+    "mock": "node scripts/mock-lightning.ts",
+    "smoke": "node scripts/smoke.ts"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*",
+    "@deepseek-ai/dsh-brand": "*",
+    "@deepseek-ai/dsh-llm": "*",
+    "@deepseek-ai/dsh-session": "*",
+    "@deepseek-ai/dsh-tools": "*",
+    "@deepseek-ai/schemastery": "*"
+  },
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

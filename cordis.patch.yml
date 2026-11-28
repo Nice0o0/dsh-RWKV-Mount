@@ -1,0 +1,41 @@
+# Bundle layer applied when this package is installed into a profile.
+#
+# The provider id is `rwkv-mount`, not `rwkv`, so this plugin can be installed
+# alongside dsh-rwkv-plugin without the two adapters fighting over one route.
+# Starts with no models: add the server address and model in
+# Settings -> RWKV Mount, then point catalogPath at a capability catalog.
+- insert:
+    - id: rwkv-mount
+      name: dsh-rwkv-mount
+      config:
+        providers: [rwkv-mount]
+        models: []
+
+    - id: preset-rwkv-mount
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: rwkv-mount
+        name: RWKV Mounted
+        description: RWKV-7 with per-request capability routing：先由基模判断该挂哪个 state/adapter，再把原始 prompt 交给挂载后的模型。
+        order: 9
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: You are a coding agent powered by the {{model}} model.
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000

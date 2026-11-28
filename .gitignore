@@ -1,0 +1,21 @@
+node_modules/
+lib/
+*.map
+
+# Local capability catalogs and trained artifacts: they reference server-side
+# state/adapter ids that only exist on one machine.
+data/
+training/
+*.pth
+*.rwkvq
+*.jsonl
+
+# Editor and OS noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Traces carry prompt bytes and model output from real sessions.
+rwkv-trace.jsonl
+*.trace.jsonl
