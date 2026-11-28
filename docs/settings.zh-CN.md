@@ -1,6 +1,6 @@
 # 全部设置项
 
-[English](settings.md) | 简体中文 | [返回 README](../README.zh-CN.md)
+[English](settings.md) | 简体中文 | [返回 README](../README.md)
 
 设置在「设置 → RWKV Mount」，保存即生效——provider 每次请求都重读设置，不用重启。
 

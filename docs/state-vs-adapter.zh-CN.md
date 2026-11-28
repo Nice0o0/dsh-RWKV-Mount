@@ -1,6 +1,6 @@
 # state vs adapter：实测对比
 
-[English](state-vs-adapter.md) | 简体中文 | [返回 README](../README.zh-CN.md)
+[English](state-vs-adapter.md) | 简体中文 | [返回 README](../README.md)
 
 同语料、同步数下的对比（2.9B，rank 16）。
 

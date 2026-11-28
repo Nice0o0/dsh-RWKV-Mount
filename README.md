@@ -1,46 +1,35 @@
 # dsh-rwkv-mount
 
-English | [简体中文](README.zh-CN.md)
+[English](README.en.md) | 简体中文
 
-Per-request **state / adapter hot-mounting** for RWKV-7, as a [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) plugin.
+把 RWKV-7 的 **state / adapter 请求级动态挂载**接进 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）。
 
-Each user message is first classified by the **bare base model**, which picks the capability to install; the user's **original prompt** then runs on the mounted model:
+每条用户消息先用**裸基模**判断该挂哪个能力，挂好之后，再把**原始 prompt** 交给挂载后的模型执行：
 
 ```
-User message
+用户消息
    ↓
-① Route    bare base model + capability cards  →  one mount_capability call
+① 路由    裸基模 + 能力卡片清单  →  一次 mount_capability 调用
    ↓
-② Mount    per-request state_id / adapter_id
+② 挂载    请求级 state_id / adapter_id
    ↓
-③ Run      the mounted model answers the original prompt  →  tool loop / final answer
+③ 执行    挂载后的模型跑原始 prompt  →  工具循环 / 终答
 ```
 
-One base model, a set of 10–24 MB capability modules, assembled per request — instead of a full copy of the weights for every skill.
-
-| | Many full models | This plugin |
-|---|---|---|
-| Add a capability | Train another full checkpoint | Train a few-tens-of-MB adapter |
-| Switch capability | Restart the server with new weights | Per-request, same process |
-| Store one capability | Several GB | 10–24 MB |
-| Who chooses | The user, by hand | **The base model decides** (or you name it) |
-| Prefix cache | Wiped on every switch | Survives while the mount is kept |
-
-A **state** changes which initial state the model enters the task from; an **adapter** changes each layer's local weight mapping. For injecting one specific skill the adapter has far more capacity than the state — see [the measurements](docs/state-vs-adapter.md).
+一个基模，若干几十 MB 的能力模块，运行时按请求组装——而不是每个技能都复制一份完整权重。
 
 ---
 
-## Pre-trained capabilities
+## 预训练能力（开箱即用）
 
-Skip training entirely: [`models/`](models/) ships four ready-to-mount files for RWKV-7 2.9B, plus a
-catalog that wires them up.
+不想自己训练：[`models/`](models/) 里直接给了四个给 RWKV-7 2.9B 用、可立即挂载的文件，以及把它们串起来的配置。
 
-| File | Size | Kind | What it does |
+| 文件 | 大小 | 类型 | 作用 |
 |---|---|---|---|
-| `neko-adapter.pth` | 23.7 MB | adapter | Catgirl persona |
-| `neko-state.pth` | 10.5 MB | state | Same persona, smaller, less collateral |
-| `svg-adapter.pth` | 23.7 MB | adapter | Draw SVG |
-| `tables-adapter.pth` | 23.7 MB | adapter | Markdown tables |
+| `neko-adapter.pth` | 23.7 MB | adapter | 猫娘人格 |
+| `neko-state.pth` | 10.5 MB | state | 同样的人格，体积更小、损伤更低 |
+| `svg-adapter.pth` | 23.7 MB | adapter | 画 SVG |
+| `tables-adapter.pth` | 23.7 MB | adapter | Markdown 表格 |
 
 ```bash
 cd models
@@ -52,173 +41,211 @@ done
 curl -X POST "http://127.0.0.1:8010/v1/state/upload" -F "file=@neko-state.pth"
 ```
 
-Then point `catalogPath` at `models/capabilities.json`.
+然后把设置里的 `catalogPath` 指向 [`models/capabilities.json`](models/capabilities.json) 即可。
 
-> **These are 2.9B-only.** The adapters carry a `base_fingerprint` and the server rejects them on a
-> different base model. States check structure but not provenance, so a wrong base loads silently and
-> just works worse. See [models/README.md](models/README.md) for the exact checkpoint and the
-> measured trade-offs.
+> **只能配 2.9B。** adapter 带 `base_fingerprint`，挂到别的基模服务端会直接拒绝；state 只校验结构不校验来源，挂错了不报错，只是效果变差。具体基模版本与实测取舍见 [models/README.md](models/README.md)。
 
-## Quick start
+---
 
-### 1. Install the plugin
+## 快速开始
 
-In DSH Desktop, open the sidebar: **Plugins → Add plugin**, and paste this repository's URL:
+### 1. 安装插件
+
+打开 DSH 桌面端，左侧栏：**插件 → 添加插件**，填入本仓库地址：
 
 ```
 https://github.com/Nice0o0/dsh-RWKV-Mount
 ```
 
-Install, then choose **Enable now**. A **RWKV Mount** section appears under **Settings**, and an
-**RWKV** tab appears in every conversation.
+安装后选**立即启用**。之后**设置**里会多出 **RWKV Mount** 一栏，每个会话的顶部会多一个 **RWKV** 标签页。
 
-> Building from source instead: `npm install && npm run build` produces `lib/index.js` (host) and
-> `lib/client.js` (settings page). Point **Add plugin** at the local folder, or
-> `link:/absolute/path/to/dsh-RWKV-Mount`.
+> 从源码构建：`npm install && npm run build` 会产出 `lib/index.js`（宿主）和 `lib/client.js`（设置页）。
+> 把**添加插件**指向本地目录，或填 `link:/绝对路径/dsh-RWKV-Mount`。
 
-### 2. Run the backend
+### 2. 启动后端
 
-**Requires [rwkv_lightning_cuda](https://github.com/Alic-Li/rwkv_lightning_cuda)** — it is the only
-engine with per-request `state_id` / `adapter_id`. llama.cpp's slot state is a conversation prefix
-cache that a different prompt invalidates, so it cannot mount anything.
+**必须用 [rwkv_lightning_cuda](https://github.com/Alic-Li/rwkv_lightning_cuda)** —— 只有它支持请求级 `state_id` / `adapter_id`。
+llama.cpp 的 slot state 是对话前缀缓存，换个 prompt 就失效，做不了挂载。
 
-Download the release for your platform and start it:
+下载对应平台的 release，直接跑：
 
 ```bash
-./rwkv_lighting_cuda   --model-path /path/to/rwkv7-g1l-2.9b-*.pth   --vocab-path ./rwkv_vocab_v20230424.txt   --host 127.0.0.1 --port 8010
+./rwkv_lighting_cuda \
+  --model-path /path/to/rwkv7-g1l-2.9b-*.pth \
+  --vocab-path ./rwkv_vocab_v20230424.txt \
+  --host 127.0.0.1 --port 8010
 ```
 
-### 3. Load the capabilities
+### 3. 加载能力文件
 
-The [`models/`](models/) folder ships four ready-to-mount files for 2.9B. Register them once per
-server start (the server keeps them in memory only):
+[`models/`](models/) 里已有四个给 2.9B 用现成文件。每次启动服务后注册一次（服务只把它们放在内存里）：
 
 ```bash
 cd models
 for pair in "neko:neko-adapter.pth" "svg:svg-adapter.pth" "tables:tables-adapter.pth"; do
   id="${pair%%:*}"; file="${pair##*:}"
-  curl -X POST "http://127.0.0.1:8010/v1/adapters" -H "Content-Type: application/json"     -d "{\"adapter_id\":\"$id\",\"path\":\"$(pwd)/$file\"}"
+  curl -X POST "http://127.0.0.1:8010/v1/adapters" -H "Content-Type: application/json" \
+    -d "{\"adapter_id\":\"$id\",\"path\":\"$(pwd)/$file\"}"
 done
 curl -X POST "http://127.0.0.1:8010/v1/state/upload" -F "file=@neko-state.pth"
 # → {"state_id":"neko-state-01a2...", ...}
 ```
 
-No pre-trained file fits your use case? Train your own — see [docs/training-data.md](docs/training-data.md).
+现成的不合用？自己训一份，见 [docs/training.zh-CN.md](docs/training.zh-CN.md)。
 
-### 4. Configure
+### 4. 配置
 
-Under **Settings → RWKV Mount**:
+**设置 → RWKV Mount** 里填三项：
 
-| Field | Value |
+| 字段 | 值 |
 |---|---|
-| Server address | `http://127.0.0.1:8010` |
-| Upstream model id | the id `/v1/models` returns |
-| **catalogPath** | absolute path to [`models/capabilities.json`](models/capabilities.json) |
+| 服务地址 | `http://127.0.0.1:8010` |
+| 上游模型 ID | `/v1/models` 返回的 id |
+| **catalogPath** | [`models/capabilities.json`](models/capabilities.json) 的绝对路径 |
 
-Changes apply on the next message — no restart. Press **Refresh status**: seeing
-`N / M capabilities mountable` means the catalog and the server agree. Then send a message and open
-the **RWKV** tab to watch the routing decision and the mount.
+改完下一条消息就生效，不用重启。点**刷新状态**，看到 `可挂载 N / M 个能力` 就说明配置对上了。
+之后发一条消息，打开会话顶部的 **RWKV** 标签页，就能看到这一步路由选了什么、实际挂了什么。
 
-> Prefer your own catalog? [`examples/capabilities.filled.json`](examples/capabilities.filled.json) is
-> the same three cards; edit the `adapterId` values and point `catalogPath` at your copy. The schema
-> is documented in [docs/cards.md](docs/cards.md).
+> 想用自己的能力卡？[`examples/capabilities.filled.json`](examples/capabilities.filled.json) 就是同样三张卡，
+> 改掉里面的 `adapterId`，再把 `catalogPath` 指向你的副本。字段说明见 [docs/cards.zh-CN.md](docs/cards.zh-CN.md)。
 
 ---
 
+## 为什么要动态挂载
 
-## Three ways to mount
+给模型加技能，常见做法是再训一个完整模型：
 
-| Way | Where | Scope | Extra generations |
+```
+model_final.pth
+model_final_v2.pth
+model_final_this_one_is_final.pth
+```
+
+这个插件换了个层次：**权重是稳定的底座，能力是运行时挂上去的附件**。
+
+```
+当前请求真正运行的模型 = 基模 + 该请求挂载的 state/adapter
+```
+
+| | 传统多模型 | 本插件 |
+|---|---|---|
+| 加一个能力 | 再训一份完整权重 | 训一个几十 MB 的 adapter |
+| 切换能力 | 重启服务加载新权重 | 同一进程内，请求级切换 |
+| 存一份能力 | 数 GB | 10–24 MB |
+| 谁来选 | 用户手动挑 | **基模自己判断** |
+| 前缀缓存 | 换模型全失效 | 沿用挂载时不失效 |
+
+**state** 改的是模型从哪个初始状态进入任务（运行轨迹的起点）；
+**adapter** 改的是每一层局部的权重映射。
+两者不是同一个自由度——这决定了它们各自擅长什么，见下面的实测。
+
+---
+
+## 能干什么
+
+- **按能力路由**：说「画一只猫」挂图形能力，说「整理成表格」挂表格能力，说「你好」什么都不挂。
+- **请求级热挂载**：同一个已加载的基模，连续请求可以跑不同能力。不用重启，不用换模型。
+- **三种指定挂载的方式**：让基模自己选、在设置里固定、或按消息临时覆盖。
+- **能力卡片即配置**：一个 JSON 文件描述有哪些能力、各自挂什么。
+- **挂载前先校验**：引用了服务端不存在的 id 的卡片不会交给路由模型。
+- **内置轨迹查看器**：会话顶部的 **RWKV** 标签页显示每次请求的路由选择、实际挂载、以及模型收到的原始字节。
+
+---
+
+## 三种挂载方式
+
+| 方式 | 位置 | 生效范围 | 额外生成 |
 |---|---|---|---|
-| **Message directive** | `@state:xxx` in the chat box | That one message | **0** |
-| **Fixed mount** | Settings → 固定挂载 | Every message | **0** |
-| **Capability routing** | Automatic | Fallback | 1 |
+| **消息指令** | 在输入框里写 `@state:xxx` | 仅这一条消息 | **0** |
+| **固定挂载** | 设置 → 固定挂载 | 每条消息 | **0** |
+| **能力路由** | 自动 | 兜底 | 1 |
 
 ```
-@mount:svg-graphics draw a cat
-@state:state-01a2 @adapter:tables-final @scale:0.3 turn this into a table
-@unmount what is 2+2
+@mount:svg-graphics 画一只猫
+@state:state-01a2 @adapter:tables-final @scale:0.3 把这个整理成表格
+@unmount 2+2 等于几
 ```
 
-See [Three ways to mount](docs/mounting.md) for the full syntax.
+完整语法见 [docs/mounting.zh-CN.md](docs/mounting.zh-CN.md)。
 
 ---
 
-## What you can do with it
+## 人格能力会削弱原有能力吗
 
-- **Route by capability**: "draw a cat" installs the graphics capability, "turn this into a table" the table one, "hello" nothing.
-- **Per-request hot mounting**: one loaded base model serves consecutive requests with different capabilities. No restart, no model swap.
-- **Three ways to name the mount**: let the base model choose, pin one in settings, or override per message.
-- **Capability cards are the configuration**: one JSON file describes what exists and what each mounts.
-- **Verified before offered**: cards referencing ids the server does not have are withheld from the router.
-- **Built-in trace viewer**: the "RWKV Mount" tab shows each request's routing choice, the resolved mount, and the exact bytes the model received.
+一个改「怎么说话」的能力，也可能改坏「怎么思考」。用 300 道题（mmlu / hellaswag / winogrande / gsm8k / MATH-500 / HumanEval 各 50 道）测了挂载猫娘人格之后的表现：
 
----
-
-## Does a persona cost you ability?
-
-A capability that rewrites how the model talks can also damage how it thinks. Measured on 300 items
-across six benchmarks (50 each from mmlu, hellaswag, winogrande, gsm8k, MATH-500, HumanEval), with the
-catgirl persona mounted:
-
-| | mmlu | hellaswag | winogrande | gsm8k | MATH-500 | **avg** |
+| | mmlu | hellaswag | winogrande | gsm8k | MATH-500 | **平均** |
 |---|---:|---:|---:|---:|---:|---:|
-| bare | 28% | 38% | 30% | 46% | 26% | **28.0%** |
+| 裸基模 | 28% | 38% | 30% | 46% | 26% | **28.0%** |
 | + state | **38%** | **52%** | 12% | **50%** | 20% | **28.7%** |
 | + adapter | 24% | 22% | **34%** | 48% | 12% | **23.3%** |
 
-**The adapter costs about 5 points; the state costs nothing measurable.** The adapter's damage
-concentrates in reasoning (hellaswag 38% → 22%) and competition maths (MATH-500 26% → 12%) — it changes
-six weight families across every layer, so some collateral is expected. The state only moves
-`time_state` (10.5 MB vs 23.7 MB), and lands within noise of the bare model.
+**adapter 掉了约 5 分，state 没有可测量的损失。** adapter 的损伤集中在推理（hellaswag 38% → 22%）和竞赛数学（MATH-500 26% → 12%）——它改的是每层六类权重，有附带损伤是预期内的。state 只动 `time_state`（10.5 MB vs 23.7 MB），落在裸基模的噪声范围内。
 
-Two caveats worth reading before quoting these numbers:
+引用这组数字前请注意两点：
 
-- **Prompt choice flips the conclusion.** Running the same items under the plugin's *agent* prompt
-  instead of plain benchmark prompts made both mounts look 20+ points *better* than bare — because
-  the agent prompt pushed the bare model into endless `<think>` blocks (33% of items came back empty)
-  and mounting merely cured that. Benchmark prompts are the only fair basis.
-- **50 items means ±7%.** The −4.7 average sits at the noise edge; the per-benchmark drops are the
-  believable part.
+- **换个 prompt 结论就反了。** 同一批题如果用插件的 *Agent* 提示词跑，两个挂载都会比裸基模**高 20 分以上**——因为 Agent 提示词把裸模型推进了无限 `<think>`（33% 的题交白卷），挂载只是治好了这个。只有 benchmark 原生的 prompt 才是公平的基线。
+- **50 道题代表 ±7% 的误差。** −4.7 的平均值处于噪声边缘，能信的是各单项的下降幅度。
 
-Full method, scoring rules per benchmark, and reproduction steps:
-**[docs/capability-retention.md](docs/capability-retention.md)**.
-
-
-## Known limits
-
-- **One state and one adapter per request**: the server's interface takes single values; no multi-adapter stacking.
-- **Server restarts clear states and adapters**: re-upload them; the plugin re-checks the inventory after a mount failure.
-- **A state carries no record of the weights it was trained on**: the server validates structure only. A wrong state does not error — the output just degrades.
-- **2.9B-class models understand semantics poorly**: they emit well-formed output consistently, but "draw a thermometer" may produce an unrelated shape. That is a base model limit, not a mounting bug.
-- **No parallel tool calls** (RWKV emits one call per step).
-- **Images and attachments** become `[image]` / `[file]` placeholders.
-- **Training needs a base model at its original precision**: quantized bases are inference-only.
-- **`adapterScale` defaults to the manifest's 1.0**: an adapter trained on a small corpus may over-fire; measure it and record the value in the card.
+完整方法、各 benchmark 的判分规则和复现步骤：**[docs/capability-retention.md](docs/capability-retention.md)**。
 
 ---
 
----
+## 什么时候重新判断
 
-## Documentation
+默认首条消息路由一次后沿用——一次路由就是一次额外生成，换挂载还会让服务端前缀缓存失效。
 
-| Document | Contents |
+| 触发 | 时机 |
 |---|---|
-| [Capability cards](docs/cards.md) | Fields, how to write descriptions, the `system` override |
-| [Three ways to mount](docs/mounting.md) | Directives, fixed mount, priority |
-| [When the mount is re-decided](docs/routing.md) | Re-route triggers, topic-shift detection |
-| [Settings](docs/settings.md) | Every field and its default |
-| [Training capabilities](docs/training.md) | Data sources, converters, byte rules, artifact checks |
-| [State vs adapter](docs/state-vs-adapter.md) | Measurements and stacking results |
-| [Capability retention](docs/capability-retention.md) | Full benchmark method: datasets, per-benchmark scoring, prompt sensitivity |
-| [Troubleshooting](docs/troubleshooting.md) | Trace tab, on-disk format, symptoms |
-| [Relationship to dsh-rwkv-plugin](docs/relationship.md) | Coexistence, provider id conflict |
-| [Development](docs/development.md) | Bundling, tests, code layout |
+| `first` | 会话第一条消息 |
+| `explicit` | 明确要求切换（「切换到表格能力」）|
+| `topic-shift` | 和已挂载能力的话题相似度过低 |
+| `mount-unavailable` | 挂着的 state/adapter 在服务端消失了 |
+| `filler` | 消息只是应答或寒暄，没有可路由的内容 |
+| `retry` | 上次路由失败（后端不可达）|
+
+细节见 [docs/routing.zh-CN.md](docs/routing.zh-CN.md)。
 
 ---
 
-## Credits
+## 已知边界
 
-The idea comes from [From State Tuning and MiSS to Dynamic State & Adapter Loading](https://zhuanlan.zhihu.com/p/2084593015339991309) (Alic-Li) — "Base + State + Adapter = the model this request actually runs"; the engine and training tools are [rwkv_lightning_cuda](https://github.com/Alic-Li/rwkv_lightning_cuda); the plugin skeleton and wire protocol come from [dsh-rwkv-plugin](https://github.com/No-22-Github/dsh-rwkv-plugin); the model and method from [RWKV](https://github.com/BlinkDL/RWKV-LM) (Apache-2.0) and [MiSS](https://arxiv.org/abs/2409.15371).
+- **一次只能挂一个 state + 一个 adapter**：服务端接口是单值，不支持多 adapter 叠加。
+- **服务重启后 state/adapter 清空**：需要重新上传；插件会在挂载失败后自动重查清单。
+- **state 无法校验权重来源**：服务端只校验结构。挂错 state 不会报错，只是输出变差。
+- **2.9B 的语义理解有限**：能稳定输出合法格式，但「画温度计」可能给出无关图形。
+- **不支持并行工具调用**（RWKV 单步一个调用）。
+- **图片 / 附件**会变成 `[image]` / `[file]` 占位符。
+- **训练需要与原权重同精度的基模**：量化基模仅支持推理。
 
-Released under [MIT](LICENSE).
+---
+
+## 文档
+
+| 文档 | 内容 |
+|---|---|
+| [能力卡片](docs/cards.zh-CN.md) | 字段说明、描述怎么写、`system` 覆盖 |
+| [挂载方式](docs/mounting.zh-CN.md) | 指令式挂载、固定挂载、优先级 |
+| [路由时机](docs/routing.zh-CN.md) | 重路由触发条件、话题切换检测 |
+| [设置项](docs/settings.zh-CN.md) | 每个字段及其默认值 |
+| [训练能力](docs/training.zh-CN.md) | 数据集来源、转换脚本、字节规则、产物体检 |
+| [state vs adapter](docs/state-vs-adapter.zh-CN.md) | 实测对比与叠加结果 |
+| [能力保留基准](docs/capability-retention.md) | 完整方法、各 benchmark 判分规则、prompt 敏感性 |
+| [排查](docs/troubleshooting.zh-CN.md) | RWKV 标签页、落盘格式、常见症状 |
+| [与 dsh-rwkv-plugin 的关系](docs/relationship.zh-CN.md) | 并存方式、provider id 冲突 |
+| [开发](docs/development.zh-CN.md) | 打包、测试、代码结构 |
+
+---
+
+## 许可
+
+MIT。
+
+基于 [dsh-rwkv-plugin](https://github.com/No-22-Github/dsh-rwkv-plugin)（MIT）、
+[rwkv_lightning_cuda](https://github.com/Alic-Li/rwkv_lightning_cuda)、
+[RWKV](https://github.com/BlinkDL/RWKV-LM)（Apache-2.0）、
+[rwkv-tokenizer](https://github.com/cahya-wirawan/rwkv-tokenizer)（MIT OR Apache-2.0）。
+
+训练数据来自 [svgrepo](https://huggingface.co/datasets/nyuuzyou/svgrepo)（CC0/Apache/PD/MIT 子集）、
+[wikitables](https://huggingface.co/datasets/penfever/wikitables)（维基百科，CC BY-SA 派生）、
+[NekoQA-10K](https://huggingface.co/datasets/liumindmind/NekoQA-10K)（Apache-2.0）。

@@ -1,6 +1,6 @@
 # 开发与代码结构
 
-[English](development.md) | 简体中文 | [返回 README](../README.zh-CN.md)
+[English](development.md) | 简体中文 | [返回 README](../README.md)
 
 打包、测试、脚本清单与模块布局。
 

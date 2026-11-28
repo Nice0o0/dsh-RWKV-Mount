@@ -1,6 +1,6 @@
 # 排查
 
-[English](troubleshooting.md) | 简体中文 | [返回 README](../README.zh-CN.md)
+[English](troubleshooting.md) | 简体中文 | [返回 README](../README.md)
 
 失败先看运行轨迹——它记录了每次请求的路由选择、实际挂载的 state/adapter，以及模型收到的完整字节。多数问题在这一层就能定位。
 

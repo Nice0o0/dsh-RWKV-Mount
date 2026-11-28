@@ -1,6 +1,6 @@
 # 三种挂载方式：路由 / 固定 / 消息指令
 
-[English](mounting.md) | 简体中文 | [返回 README](../README.zh-CN.md)
+[English](mounting.md) | 简体中文 | [返回 README](../README.md)
 
 优先级从高到低：消息指令 > 固定挂载 > 能力路由。前两种跳过路由判断，不花额外生成。
 

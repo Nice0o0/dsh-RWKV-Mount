@@ -1,6 +1,6 @@
 # 能力卡片：字段、描述怎么写、`system` 覆盖
 
-[English](cards.md) | 简体中文 | [返回 README](../README.zh-CN.md)
+[English](cards.md) | 简体中文 | [返回 README](../README.md)
 
 服务端只返回 id 和形状，没有任何语义。「这个 state 是干什么的」必须由你写，这也是路由准确率的唯一来源。
 

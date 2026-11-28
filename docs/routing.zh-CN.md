@@ -1,6 +1,6 @@
 # 挂载时机与路由策略
 
-[English](routing.md) | 简体中文 | [返回 README](../README.zh-CN.md)
+[English](routing.md) | 简体中文 | [返回 README](../README.md)
 
 默认「首条消息路由一次，之后沿用」。一次路由 = 一次额外生成；换挂载会让服务端前缀缓存失效。
 

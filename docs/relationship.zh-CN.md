@@ -1,6 +1,6 @@
 # 与 dsh-rwkv-plugin 的关系
 
-[English](relationship.md) | 简体中文 | [返回 README](../README.zh-CN.md)
+[English](relationship.md) | 简体中文 | [返回 README](../README.md)
 
 两个插件可以同时安装：provider id 不同（`rwkv` vs `rwkv-mount`），不会互相覆盖。
 
