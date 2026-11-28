@@ -30,51 +30,101 @@ A **state** changes which initial state the model enters the task from; an **ada
 
 ---
 
+## Pre-trained capabilities
+
+Skip training entirely: [`models/`](models/) ships four ready-to-mount files for RWKV-7 2.9B, plus a
+catalog that wires them up.
+
+| File | Size | Kind | What it does |
+|---|---|---|---|
+| `neko-adapter.pth` | 23.7 MB | adapter | Catgirl persona |
+| `neko-state.pth` | 10.5 MB | state | Same persona, smaller, less collateral |
+| `svg-adapter.pth` | 23.7 MB | adapter | Draw SVG |
+| `tables-adapter.pth` | 23.7 MB | adapter | Markdown tables |
+
+```bash
+cd models
+for pair in "neko:neko-adapter.pth" "svg:svg-adapter.pth" "tables:tables-adapter.pth"; do
+  id="${pair%%:*}"; file="${pair##*:}"
+  curl -X POST "http://127.0.0.1:8010/v1/adapters" -H "Content-Type: application/json" \
+    -d "{\"adapter_id\":\"$id\",\"path\":\"$(pwd)/$file\"}"
+done
+curl -X POST "http://127.0.0.1:8010/v1/state/upload" -F "file=@neko-state.pth"
+```
+
+Then point `catalogPath` at `models/capabilities.json`.
+
+> **These are 2.9B-only.** The adapters carry a `base_fingerprint` and the server rejects them on a
+> different base model. States check structure but not provenance, so a wrong base loads silently and
+> just works worse. See [models/README.md](models/README.md) for the exact checkpoint and the
+> measured trade-offs.
+
 ## Quick start
 
-### 1. Backend
+### 1. Install the plugin
 
-**Requires [rwkv_lightning_cuda](https://github.com/Alic-Li/rwkv_lightning_cuda)** — only it supports per-request `state_id` / `adapter_id`. llama.cpp's slot state is a conversation prefix cache, invalidated by a different prompt, so it cannot mount anything.
+In DSH Desktop, open the sidebar: **Plugins → Add plugin**, and paste this repository's URL:
 
-Download the release for your platform and run it:
-
-```bash
-./rwkv_lighting_cuda   --model-path /path/to/model.pth   --vocab-path ./rwkv_vocab_v20230424.txt   --host 127.0.0.1 --port 8010
+```
+https://github.com/Nice0o0/dsh-RWKV-Mount
 ```
 
-### 2. Upload a state / register an adapter
+Install, then choose **Enable now**. A **RWKV Mount** section appears under **Settings**, and an
+**RWKV** tab appears in every conversation.
+
+> Building from source instead: `npm install && npm run build` produces `lib/index.js` (host) and
+> `lib/client.js` (settings page). Point **Add plugin** at the local folder, or
+> `link:/absolute/path/to/dsh-RWKV-Mount`.
+
+### 2. Run the backend
+
+**Requires [rwkv_lightning_cuda](https://github.com/Alic-Li/rwkv_lightning_cuda)** — it is the only
+engine with per-request `state_id` / `adapter_id`. llama.cpp's slot state is a conversation prefix
+cache that a different prompt invalidates, so it cannot mount anything.
+
+Download the release for your platform and start it:
 
 ```bash
-# Initial state (≤512 MiB)
-curl -X POST "http://127.0.0.1:8010/v1/state/upload" -F "file=@./my-state.pth"
-# → {"state_id":"my-state-01a1086e-..."}
-
-# MiSS adapter
-curl -X POST "http://127.0.0.1:8010/v1/adapters"   -H "Content-Type: application/json"   -d '{"adapter_id":"svg","path":"/abs/path/adapter-final.pth"}'
+./rwkv_lighting_cuda   --model-path /path/to/rwkv7-g1l-2.9b-*.pth   --vocab-path ./rwkv_vocab_v20230424.txt   --host 127.0.0.1 --port 8010
 ```
 
-> Restarting the server clears uploaded states and registered adapters; re-upload them.
+### 3. Load the capabilities
 
-### 3. Install the plugin
+The [`models/`](models/) folder ships four ready-to-mount files for 2.9B. Register them once per
+server start (the server keeps them in memory only):
 
 ```bash
-npm install && npm run build     # → lib/index.js + lib/client.js
+cd models
+for pair in "neko:neko-adapter.pth" "svg:svg-adapter.pth" "tables:tables-adapter.pth"; do
+  id="${pair%%:*}"; file="${pair##*:}"
+  curl -X POST "http://127.0.0.1:8010/v1/adapters" -H "Content-Type: application/json"     -d "{\"adapter_id\":\"$id\",\"path\":\"$(pwd)/$file\"}"
+done
+curl -X POST "http://127.0.0.1:8010/v1/state/upload" -F "file=@neko-state.pth"
+# → {"state_id":"neko-state-01a2...", ...}
 ```
 
-In DSH Desktop: **Plugins → Add plugin**, enter this repository's URL or a local path, enable it, then open **Settings → RWKV Mount**.
+No pre-trained file fits your use case? Train your own — see [docs/training-data.md](docs/training-data.md).
 
 ### 4. Configure
 
-Fill in the server address and upstream model id, then point `catalogPath` at a [capability card](docs/cards.md) JSON:
+Under **Settings → RWKV Mount**:
 
-```bash
-cp examples/capabilities.filled.json ~/rwkv/capabilities.json
-# change the adapterId values to your server's ids, then point catalogPath at this file
-```
+| Field | Value |
+|---|---|
+| Server address | `http://127.0.0.1:8010` |
+| Upstream model id | the id `/v1/models` returns |
+| **catalogPath** | absolute path to [`models/capabilities.json`](models/capabilities.json) |
 
-Changes apply immediately. Press **Refresh status** in settings; seeing `N / M capabilities mountable` means the wiring is right.
+Changes apply on the next message — no restart. Press **Refresh status**: seeing
+`N / M capabilities mountable` means the catalog and the server agree. Then send a message and open
+the **RWKV** tab to watch the routing decision and the mount.
+
+> Prefer your own catalog? [`examples/capabilities.filled.json`](examples/capabilities.filled.json) is
+> the same three cards; edit the `adapterId` values and point `catalogPath` at your copy. The schema
+> is documented in [docs/cards.md](docs/cards.md).
 
 ---
+
 
 ## Three ways to mount
 
@@ -105,6 +155,36 @@ See [Three ways to mount](docs/mounting.md) for the full syntax.
 
 ---
 
+## Does a persona cost you ability?
+
+A capability that rewrites how the model talks can also damage how it thinks. Measured on 300 items
+across six benchmarks (50 each from mmlu, hellaswag, winogrande, gsm8k, MATH-500, HumanEval), with the
+catgirl persona mounted:
+
+| | mmlu | hellaswag | winogrande | gsm8k | MATH-500 | **avg** |
+|---|---:|---:|---:|---:|---:|---:|
+| bare | 28% | 38% | 30% | 46% | 26% | **28.0%** |
+| + state | **38%** | **52%** | 12% | **50%** | 20% | **28.7%** |
+| + adapter | 24% | 22% | **34%** | 48% | 12% | **23.3%** |
+
+**The adapter costs about 5 points; the state costs nothing measurable.** The adapter's damage
+concentrates in reasoning (hellaswag 38% → 22%) and competition maths (MATH-500 26% → 12%) — it changes
+six weight families across every layer, so some collateral is expected. The state only moves
+`time_state` (10.5 MB vs 23.7 MB), and lands within noise of the bare model.
+
+Two caveats worth reading before quoting these numbers:
+
+- **Prompt choice flips the conclusion.** Running the same items under the plugin's *agent* prompt
+  instead of plain benchmark prompts made both mounts look 20+ points *better* than bare — because
+  the agent prompt pushed the bare model into endless `<think>` blocks (33% of items came back empty)
+  and mounting merely cured that. Benchmark prompts are the only fair basis.
+- **50 items means ±7%.** The −4.7 average sits at the noise edge; the per-benchmark drops are the
+  believable part.
+
+Full method, scoring rules per benchmark, and reproduction steps:
+**[docs/capability-retention.md](docs/capability-retention.md)**.
+
+
 ## Known limits
 
 - **One state and one adapter per request**: the server's interface takes single values; no multi-adapter stacking.
@@ -130,6 +210,7 @@ See [Three ways to mount](docs/mounting.md) for the full syntax.
 | [Settings](docs/settings.md) | Every field and its default |
 | [Training capabilities](docs/training.md) | Data sources, converters, byte rules, artifact checks |
 | [State vs adapter](docs/state-vs-adapter.md) | Measurements and stacking results |
+| [Capability retention](docs/capability-retention.md) | Full benchmark method: datasets, per-benchmark scoring, prompt sensitivity |
 | [Troubleshooting](docs/troubleshooting.md) | Trace tab, on-disk format, symptoms |
 | [Relationship to dsh-rwkv-plugin](docs/relationship.md) | Coexistence, provider id conflict |
 | [Development](docs/development.md) | Bundling, tests, code layout |

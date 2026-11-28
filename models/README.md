@@ -1,0 +1,161 @@
+# 预训练能力文件
+
+本目录是**开箱即用**的能力包：直接把 `capabilities.json` 填进插件的 `catalogPath` 就能跑，不用自己训练。
+
+## 文件
+
+| 文件 | 大小 | 类型 | 用途 |
+|---|---|---|---|
+| `neko-adapter.pth` | 23.7 MB | MiSS adapter | 猫娘人格 |
+| `neko-state.pth` | 10.5 MB | state | 猫娘人格（体积更小）|
+| `svg-adapter.pth` | 23.7 MB | MiSS adapter | 画 SVG |
+| `tables-adapter.pth` | 23.7 MB | MiSS adapter | 生成 Markdown 表格 |
+| `capabilities.json` | — | 能力卡 | 上面四个的挂载配置 |
+
+共 81 MB。
+
+## 绑定关系（重要）
+
+这些文件都是**给 RWKV-7 2.9B 训练的**：
+
+```
+基模: rwkv7-g1l-2.9b-20261031-ctx34304.pth
+      32 层 / C=2560 / 40 heads / head_size 64
+架构: RWKV-7
+```
+
+adapter 的 manifest 里带 `base_fingerprint`，挂到别的基模上服务端会**直接拒绝**。
+state 只校验结构（层数、形状、dtype），挂到同架构的其他 2.9B 上不会报错，但**效果会变差**——
+它没绑定权重指纹，这是 RVWK state 的已知风险。
+
+换基模（7.2B / 13.3B / 其他 checkpoint）需要重新训练。
+
+## 使用
+
+### 1. 启动 rwkv_lightning_cuda
+
+```bash
+./rwkv_lighting_cuda \
+  --model-path /path/to/rwkv7-g1l-2.9b-20261031-ctx34304.pth \
+  --vocab-path ./rwkv_vocab_v20230424.txt \
+  --host 127.0.0.1 --port 8010
+```
+
+### 2. 注册能力文件
+
+```bash
+# adapter（按服务端路径注册）
+for pair in "neko:neko-adapter.pth" "svg:svg-adapter.pth" "tables:tables-adapter.pth"; do
+  id="${pair%%:*}"; file="${pair##*:}"
+  curl -X POST "http://127.0.0.1:8010/v1/adapters" \
+    -H "Content-Type: application/json" \
+    -d "{\"adapter_id\":\"$id\",\"path\":\"$(pwd)/models/$file\"}"
+done
+
+# state（上传，拿到返回的 state_id）
+curl -X POST "http://127.0.0.1:8010/v1/state/upload" \
+  -F "file=@models/neko-state.pth" --output state-upload.json
+# → {"state_id":"neko-state-01a22328-...", ...}
+```
+
+### 3. 配置插件
+
+在 DSH **设置 → RWKV Mount** 里：
+
+| 字段 | 值 |
+|---|---|
+| 服务地址 | `http://127.0.0.1:8010` |
+| 上游模型 ID | `/v1/models` 返回的 id |
+| **catalogPath** | 本目录 `capabilities.json` 的绝对路径 |
+
+保存后发一条「你好」，应该能在 **RWKV** 标签页看到路由结果。
+
+## 能力说明
+
+### 猫娘（`neko-adapter` / `neko-state`）
+
+训练数据：[NekoQA-10K](https://huggingface.co/datasets/liumindmind/NekoQA-10K)（10,066 条中文猫娘 QA，Apache-2.0）。
+
+效果：
+
+```
+Input:  主人你回来啦
+Output: 呜哇！主人回来了喵~宝宝好开心呀！(摇尾巴) 主人是不是去很远的地方了？
+        宝宝想你想得都快要睡不着觉了喵~ 主人身上有什么味道吗？...
+```
+
+两个版本都能用，区别：
+
+| | 体积 | 人格 | 通用能力 |
+|---|---|---|---|
+| adapter | 23.7 MB | 4/4 | 有约 5 分损失 |
+| state | 10.5 MB | 4/4 | 基本无损 |
+
+**通用能力的数据来自 [BENCHMARK.md](../../training/BENCHMARK.md)**：300 题跨 6 项 benchmark，
+adapter 平均 23.3%、state 28.7%、裸基模 28.0%。
+
+adapter 掉分主要在推理（hellaswag 38%→22%）和数学（math500 26%→12%）。
+如果想保留通用能力又不放弃人格，优先用 `neko-state`。
+
+> 想同时挂两个？服务端一次只支持一个 adapter，但可以挂 state + adapter 组合。
+> 实测独立训练的 state + adapter 叠加效果反而更差（5/5 → 2/5），不建议。
+
+### SVG（`svg-adapter`）
+
+训练数据：[svgrepo](https://huggingface.co/datasets/nyuuzyou/svgrepo) 的 CC0/Apache/PD/MIT 子集（67,831 条）。
+
+```
+Input:  Draw a red circle.
+Output: <svg width="800" height="800" viewBox="0 0 24 24" ...><path d="M12 2a9 9 ..."/></svg>
+```
+
+体检 8/8（含训练集外的形状）。
+
+**局限**：语义理解有限。训练时见过的形状能画对，没见过的可能给出无关图标——
+这是 2.9B 的模型能力上限，不是挂载问题。
+
+### 表格（`tables-adapter`）
+
+训练数据：[wikitables](https://huggingface.co/datasets/penfever/wikitables)（20,000 张维基表格）。
+
+```
+Input:  Turn this into a table: a,1;b,2;c,3
+Output: | a,1;b,2;c,3 | a | 1 |
+        | --- | --- | --- |
+        |  |  |  |
+        a,1;b,2;c,3 has the highest 1 at 3; across all 2 rows the total is 5.
+```
+
+训练 loss 0.003，泛化到未见过的表格仍正确。
+
+**局限**：它按训练数据的列结构解析，输入格式不规范时会拆错列。
+用标准的 TSV 或「列名 + 数据行」格式效果最好。
+
+## 校验和
+
+```
+36fee0a0c90cfba7011277d4e17592fbd0eb1913c792df05d25085ad6d6c6de7  neko-adapter.pth
+374d70dc106e55d1084265a5ef2768d01b826e5ab00d5360b0e7bfeffc0c5310  neko-state.pth
+b40ea68782055e9975c5968bc88ab741dca76edab96152519c31f08cb6ca22cd  svg-adapter.pth
+67ec7c1158cdf5706282da7a254826ceecd6be83e956f9519bcac99b341b2653  tables-adapter.pth
+```
+
+## 重新训练
+
+想换成自己的基模或数据，见 [training/DATASETS.md](../../training/DATASETS.md)：
+
+```bash
+# adapter
+./rwkv_miss_tune --model <base>.pth --data data.jsonl --output out \
+  --rank 16 --alpha 16 --targets all \
+  --ctx 1024 --chunk 512 --batch-size 8 --epochs 1 --max-steps 800 \
+  --lr 0.00002 --lr-final 0.000002 --warmup-steps 20 --wkv_tape
+
+# state
+./rwkv_state_tune --model <base>.pth --data data.jsonl --output out \
+  --ctx 1024 --chunk 512 --batch-size 16 --max-steps 1200 \
+  --lr 0.0001 --lr-final 0.00001 --warmup-steps 10
+```
+
+**学习率别抄错**：state 用 `1e-4`，adapter 用 `2e-5`，两者不能互换。
+更完整的参数说明见 [training/README.md](../../training/README.md)。

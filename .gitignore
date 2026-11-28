@@ -2,13 +2,23 @@ node_modules/
 lib/
 *.map
 
-# Local capability catalogs and trained artifacts: they reference server-side
+# Local capability catalogs and training output. They reference server-side
 # state/adapter ids that only exist on one machine.
 data/
 training/
+*.jsonl
+
+# Trained weights are ignored by default — they are large binaries and belong in
+# a release, not in git history. `models/` is exempted below because that
+# directory ships the pre-trained capability pack on purpose; keep it lean.
 *.pth
 *.rwkvq
-*.jsonl
+*.safetensors
+*.gguf
+
+# The shipped capability pack: these are intentional release artifacts.
+!models/*.pth
+!models/SHA256SUMS
 
 # Editor and OS noise
 .DS_Store
@@ -19,3 +29,4 @@ Thumbs.db
 # Traces carry prompt bytes and model output from real sessions.
 rwkv-trace.jsonl
 *.trace.jsonl
+*.id

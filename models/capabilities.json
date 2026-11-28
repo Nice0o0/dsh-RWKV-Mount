@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "cards": [
+    {
+      "id": "neko",
+      "name": "猫娘",
+      "description": "Reply as a catgirl companion: address the user as 主人, sprinkle 喵~ and 的说喵, describe small actions in parentheses like (摇尾巴), and keep a cute, clingy, anime tone. Use it whenever the user wants a playful companion voice rather than a plain assistant.",
+      "tags": ["猫娘", "neko", "catgirl", "卖萌", "角色扮演"],
+      "mount": { "adapterId": "neko", "adapterScale": 1 }
+    },
+    {
+      "id": "svg-graphics",
+      "name": "SVG graphics",
+      "description": "Draw vector graphics and illustrations as SVG markup. Use it when the user asks to draw, sketch, or illustrate something.",
+      "tags": ["svg", "draw", "画图", "illustrate"],
+      "mount": { "adapterId": "svg", "adapterScale": 1 }
+    },
+    {
+      "id": "data-tables",
+      "name": "Data tables",
+      "description": "Format data as a Markdown table with a conclusion. Use it whenever the user supplies numbers or records and wants them presented as a table. This capability formats whatever data appears in the request; it does not look for files.",
+      "tags": ["table", "data", "表格", "整理"],
+      "mount": { "adapterId": "tables", "adapterScale": 1 }
+    }
+  ]
+}
