@@ -18,6 +18,16 @@
 
 一个基模，若干几十 MB 的能力模块，运行时按请求组装——而不是每个技能都复制一份完整权重。
 
+| | 传统多模型 | 本插件 |
+|---|---|---|
+| 加一个能力 | 再训一份完整权重 | 训一个几十 MB 的 adapter |
+| 切换能力 | 重启服务加载新权重 | 同一进程内，请求级切换 |
+| 存一份能力 | 数 GB | 10–24 MB |
+| 谁来选 | 用户手动挑 | **基模自己判断**（也可以指定）|
+| 前缀缓存 | 换模型全失效 | 沿用挂载时一直保留 |
+
+**state** 改变的是模型从哪个初始状态进入任务；**adapter** 改变的是每一层局部的权重映射。要注入一项具体技能，adapter 的表达能力远大于 state——见[实测](docs/state-vs-adapter.zh-CN.md)。
+
 ---
 
 ## 预训练能力（开箱即用）
@@ -239,7 +249,9 @@ model_final_this_one_is_final.pth
 
 ## 许可
 
-MIT。
+以 [MIT](LICENSE) 发布。
+
+思路来自 [《从 State Tuning、MiSS 到 Dynamic State & Adapter Loading》](https://zhuanlan.zhihu.com/p/2084593015339991309)（Alic-Li）——「Base + State + Adapter = 当前请求真正使用的模型」。
 
 基于 [dsh-rwkv-plugin](https://github.com/No-22-Github/dsh-rwkv-plugin)（MIT）、
 [rwkv_lightning_cuda](https://github.com/Alic-Li/rwkv_lightning_cuda)、
