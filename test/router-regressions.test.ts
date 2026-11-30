@@ -231,3 +231,56 @@ test('the router sees the user words, not the runtime context attached to them',
   // An unterminated reminder swallows the remainder rather than leaking paths.
   assert.equal(userWords('画个图\n<system-reminder>\ncheckout: "E:\\x"'), '画个图')
 })
+
+test('a truncated plural envelope is a decode error, not an answer', () => {
+  // session-856d6286: the model sampled `</tool_calls>` before closing its JSON,
+  // and the raw `<tool_calls>[…]` markup was shown to the user as the reply.
+  // The singular branch has always returned a decode error here; the plural one
+  // fell through to `final`. This is that output, verbatim.
+  const output = ` <think>
+I have enough evidence.
+</think>
+<tool_calls>
+[
+  {
+    "id": "call_2e4c8a5f",
+    "type": "function",
+    "function": {
+      "name": "web_search",
+      "arguments": "{\n  \\"query\\": \\"RWKV 是什么\\",\n  \\"max_results\\": 5\n}"
+}`
+  const action = parseAction(output, 'stop')
+  assert.equal(action.type, 'error')
+  assert.equal(action.type === 'error' && action.kind, 'decode')
+})
+
+test('a plural envelope that decodes still routes', () => {
+  const output = '<tool_calls>[{"id":"c1","type":"function","function":{"name":"web_search","arguments":"{\\"query\\":\\"x\\"}"}}]</tool_calls>'
+  const action = parseAction(output, 'stop')
+  assert.equal(action.type, 'tool')
+  assert.equal(action.type === 'tool' && action.name, 'web_search')
+})
+
+test('the singular branch and the plural branch now agree', () => {
+  // Same failure mode, two envelope spellings: JSON cut off before it closes.
+  // Both must be decode errors, because the recovery is the same re-ask.
+  const singular = parseAction('<tool_call>{"name":"web_search","arguments":{"query":"x"}', 'stop')
+  const plural = parseAction('<tool_calls>[{"id":"c1","function":{"name":"web_search"', 'stop')
+  assert.equal(singular.type, 'error')
+  assert.equal(plural.type, 'error')
+  assert.equal(singular.type === 'error' && singular.kind, 'decode')
+  assert.equal(plural.type === 'error' && plural.kind, 'decode')
+})
+
+test('a <tool_calls> tag quoted mid-answer stays plain text', () => {
+  // A user asking "what does the envelope look like?" must still get prose; only
+  // an envelope that opens the answer is treated as a call attempt.
+  const action = parseAction('Here is the format: <tool_calls>[broken', 'stop')
+  assert.equal(action.type, 'final')
+  assert.equal(action.type === 'final' && action.text, 'Here is the format: <tool_calls>[broken')
+})
+
+test('JSON outside any envelope is still a legitimate answer', () => {
+  const action = parseAction('{"a":1}', 'stop')
+  assert.equal(action.type, 'final')
+})

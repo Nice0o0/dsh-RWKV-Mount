@@ -254,10 +254,28 @@ function parseLenient(value: string, finish: FinishReason): Action {
       }
     }
   }
-  if (candidate.includes('<tool_calls>')) {
-    const { content } = envelopeContent(candidate.slice(candidate.indexOf('<tool_calls>')), '<tool_calls>', '</tool_calls>')
+  // The plural envelope: RWKV switches to the OpenAI shape on Chinese turns.
+  //
+  // An envelope that *starts* the answer is a real call attempt, so a payload
+  // that does not decode is a decode error the harness re-asks — exactly what
+  // the singular branch above does. Falling through to `final` instead handed
+  // the raw `<tool_calls>[…]` text straight to the user (session-856d6286: the
+  // model sampled `</tool_calls>` before closing its JSON).
+  //
+  // Mid-text, the tag may be a quoted example, so it stays a recovery attempt
+  // and unparseable text remains an ordinary answer.
+  const pluralAt = candidate.indexOf('<tool_calls>')
+  if (pluralAt >= 0) {
+    const { content, closed } = envelopeContent(candidate.slice(pluralAt), '<tool_calls>', '</tool_calls>')
     const call = decodeCallPayload(content)
     if (call !== undefined) return callAction(call, ['envelope_recovered'])
+    if (pluralAt === 0) {
+      return {
+        type: 'error',
+        kind: 'decode',
+        message: closed ? 'tool call JSON did not decode' : 'incomplete tool call envelope',
+      }
+    }
   }
   const legacy = parseLegacyXMLCall(candidate)
   if (legacy !== undefined) return legacy
