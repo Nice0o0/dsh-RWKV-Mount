@@ -4,23 +4,50 @@
     {
       "id": "neko",
       "name": "猫娘",
-      "description": "Reply as a catgirl companion: address the user as 主人, sprinkle 喵~ and 的说喵, describe small actions in parentheses like (摇尾巴), and keep a cute, clingy, anime tone. Use it whenever the user wants a playful companion voice rather than a plain assistant.",
-      "tags": ["猫娘", "neko", "catgirl", "卖萌", "角色扮演"],
-      "mount": { "adapterId": "neko", "adapterScale": 1 }
+      "description": "角色扮演对话：以猫娘身份和主人聊天。触发条件是用户直接用对话向助手倾诉或闲聊（累了、开心、陪我说说话、早安晚安），并且希望得到可爱亲昵的回应。回答时称用户为主人、自称宝宝、带喵~ 和括号动作描写。",
+      "tags": [
+        "猫娘",
+        "陪聊",
+        "倾诉",
+        "闲聊",
+        "角色扮演"
+      ],
+      "mount": {
+        "adapterId": "neko",
+        "adapterScale": 0.6
+      }
     },
     {
       "id": "svg-graphics",
       "name": "SVG graphics",
-      "description": "Draw vector graphics and illustrations as SVG markup. Use it when the user asks to draw, sketch, or illustrate something.",
-      "tags": ["svg", "draw", "画图", "illustrate"],
-      "mount": { "adapterId": "svg", "adapterScale": 1 }
+      "description": "把画图请求直接变成可渲染的 SVG 文档：以 <svg> 为根元素，带 viewBox 属性，图形用内联 <path>、<circle>、<rect> 等几何元素描述，输出纯标记，不加解释文字。触发条件是用户要求画、绘制、生成图形或矢量插图（画一只猫、画个圆、画图标）。",
+      "tags": [
+        "画图",
+        "绘制",
+        "svghtml",
+        "图形",
+        "矢量图",
+        "图标"
+      ],
+      "mount": {
+        "adapterId": "svg",
+        "adapterScale": 0.6
+      }
     },
     {
       "id": "data-tables",
       "name": "Data tables",
-      "description": "Format data as a Markdown table with a conclusion. Use it whenever the user supplies numbers or records and wants them presented as a table. This capability formats whatever data appears in the request; it does not look for files.",
-      "tags": ["table", "data", "表格", "整理"],
-      "mount": { "adapterId": "tables", "adapterScale": 1 }
+      "description": "把已经以行列形式给出的数据复述成 Markdown 表格，表格后跟一句总结句（例如哪个值最高、合计多少）。触发条件是请求里已经包含表格内容或明确的行列数据，用户要求转成表格或整理成表格。保留原始数值写法，直接以表格开头。",
+      "tags": [
+        "表格",
+        "markdown表格",
+        "维基表格",
+        "行列数据"
+      ],
+      "mount": {
+        "adapterId": "tables",
+        "adapterScale": 0.6
+      }
     }
   ]
 }
