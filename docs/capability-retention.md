@@ -92,7 +92,7 @@ state 只改 `time_state`（10.5 MB，5.2M 参数），干扰面小，所以整�
 
 ```bash
 # 1. 下载数据（hf-mirror 比直连稳）
-mkdir -p G:/datasets/bench && cd G:/datasets/bench
+mkdir -p /path/to/datasets/bench && cd /path/to/datasets/bench
 M=https://hf-mirror.com/datasets
 curl -sSL "$M/cais/mmlu/resolve/main/all/test-00000-of-00001.parquet" -o mmlu.parquet
 curl -sSL "$M/Rowan/hellaswag/resolve/main/data/validation-00000-of-00001.parquet" -o hellaswag.parquet
@@ -102,8 +102,8 @@ curl -sSL "$M/openai/openai_humaneval/resolve/main/openai_humaneval/test-00000-o
 curl -sSL "https://huggingface.co/datasets/HuggingFaceH4/MATH-500/resolve/main/test.jsonl" -o math500.jsonl
 
 # 2. 抽题（每项 50，固定种子 1234，保证三种挂载用同一批题）
-cd G:/dsh-rwkv-esaygo/dsh-rwkv-mount
-python scripts/build-bench-set.py --input G:/datasets/bench --out data/bench --limit 50
+cd /path/to/dsh-rwkv-mount
+python scripts/build-bench-set.py --input /path/to/datasets/bench --out data/bench --limit 50
 
 # 3. 三方对比
 node --experimental-strip-types scripts/bench-run.ts \
@@ -178,7 +178,7 @@ Answer:
 
 ```bash
 # 每项 200 题，误差降到 ±3.5%
-python scripts/build-bench-set.py --input G:/datasets/bench --out data/bench200 --limit 200
+python scripts/build-bench-set.py --input /path/to/datasets/bench --out data/bench200 --limit 200
 ```
 
 约 40 分钟。这能判断 −4.7 分是真实损失还是噪声。
