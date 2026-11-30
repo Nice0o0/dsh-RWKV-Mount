@@ -1,0 +1,7 @@
+# Keep the committed build output byte-identical across platforms: lib/*.js is
+# loaded directly by Node and referenced by its sourcemaps.
+lib/** -text
+*.js text eol=lf
+*.ts text eol=lf
+*.json text eol=lf
+*.md text eol=lf

@@ -1,6 +1,12 @@
 node_modules/
-lib/
+
+# Build output of unrelated tools; lib/ maps are committed on purpose.
+!lib/*.map
 *.map
+
+# lib/ IS committed: a git install has no build step (esbuild lives in
+# devDependencies, which pnpm skips for git sources), so the built bundle has to
+# ship or the plugin cannot load. Rebuild with `npm run build` before tagging.
 
 # Local capability catalogs and training output. They reference server-side
 # state/adapter ids that only exist on one machine.
