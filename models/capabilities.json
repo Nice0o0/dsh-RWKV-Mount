@@ -14,7 +14,7 @@
       ],
       "mount": {
         "adapterId": "neko",
-        "adapterScale": 0.6
+        "adapterScale": 1
       }
     },
     {
@@ -31,7 +31,7 @@
       ],
       "mount": {
         "adapterId": "svg",
-        "adapterScale": 0.6
+        "adapterScale": 1
       }
     },
     {
@@ -46,7 +46,7 @@
       ],
       "mount": {
         "adapterId": "tables",
-        "adapterScale": 0.6
+        "adapterScale": 1
       }
     }
   ]
