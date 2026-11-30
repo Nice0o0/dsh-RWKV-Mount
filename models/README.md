@@ -91,7 +91,7 @@ Output: 呜哇！主人回来了喵~宝宝好开心呀！(摇尾巴) 主人是�
 | adapter | 23.7 MB | 4/4 | 有约 5 分损失 |
 | state | 10.5 MB | 4/4 | 基本无损 |
 
-**通用能力的数据来自 [BENCHMARK.md](../../training/BENCHMARK.md)**：300 题跨 6 项 benchmark，
+**通用能力的数据来自[能力保留基准](../docs/capability-retention.md)**：300 题跨 6 项 benchmark，
 adapter 平均 23.3%、state 28.7%、裸基模 28.0%。
 
 adapter 掉分主要在推理（hellaswag 38%→22%）和数学（math500 26%→12%）。
@@ -142,7 +142,7 @@ b40ea68782055e9975c5968bc88ab741dca76edab96152519c31f08cb6ca22cd  svg-adapter.pt
 
 ## 重新训练
 
-想换成自己的基模或数据，见 [training/DATASETS.md](../../training/DATASETS.md)：
+想换成自己的基模或数据，见 [docs/training.md](../docs/training.md)：
 
 ```bash
 # adapter
@@ -158,4 +158,4 @@ b40ea68782055e9975c5968bc88ab741dca76edab96152519c31f08cb6ca22cd  svg-adapter.pt
 ```
 
 **学习率别抄错**：state 用 `1e-4`，adapter 用 `2e-5`，两者不能互换。
-更完整的参数说明见 [training/README.md](../../training/README.md)。
+更完整的参数说明见 [docs/training.md](../docs/training.md)。
