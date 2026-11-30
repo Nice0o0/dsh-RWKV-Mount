@@ -1,7 +1,13 @@
-# Keep the committed build output byte-identical across platforms: lib/*.js is
-# loaded directly by Node and referenced by its sourcemaps.
+# Everything text is LF on disk and in the index.
+* text=auto eol=lf
+
+# The committed build output must stay byte-identical across platforms: Node
+# loads lib/*.js directly and its sourcemap offsets depend on the exact bytes.
 lib/** -text
-*.js text eol=lf
-*.ts text eol=lf
-*.json text eol=lf
-*.md text eol=lf
+
+# Binary assets.
+*.pth binary
+*.rwkvq binary
+*.safetensors binary
+*.gguf binary
+*.wasm binary
