@@ -14,7 +14,7 @@ import type { Context, Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { RwkvMountAdapter, type AdapterSettings, type ModelConfig } from './adapter.ts'
 import { DEFAULT_HARNESS } from './core/agent.ts'
-import { type EditMode, type HistoryMode } from './core/defaults.ts'
+import { DEFAULT_SEARCH_CALL_BUDGET, type EditMode, type HistoryMode } from './core/defaults.ts'
 import { DEFAULT_ROUTE_POLICY } from './core/dispatch.ts'
 import { resolveHistoryModeConfig } from './core/history-mode.ts'
 import { handleCatalogRoute, handleTraceRoute, type CatalogRouteSettings } from './routes.ts'
@@ -149,6 +149,9 @@ export const Config = z.object({
   outputRepairs: z.boolean().default(DEFAULT_HARNESS.outputRepairs).volatile(),
   guards: z.boolean().default(DEFAULT_HARNESS.guards).volatile(),
   duplicateGateMode: z.union(['epoch', 'bounded', 'adjacent', 'off']).default('bounded').volatile(),
+  searchCallBudget: z.natural().default(DEFAULT_SEARCH_CALL_BUDGET)
+    .description('web_search/web_fetch calls per user turn before search tools are withdrawn; 0 disables the cap.')
+    .volatile(),
   answerOpenerMode: z.union(['default', 'zh-only', 'none']).default('zh-only').volatile(),
   fallbackSummary: z.boolean().default(false).volatile(),
   editMode: z.union(['tolerant', 'line-edit', 'literal']).default('tolerant').volatile(),
@@ -191,6 +194,7 @@ function settingsOf(config: Config): AdapterSettings {
       outputRepairs: config.outputRepairs.get(),
       guards: config.guards.get(),
       duplicateGateMode: config.duplicateGateMode.get(),
+      searchCallBudget: config.searchCallBudget.get(),
       answerOpenerMode: config.answerOpenerMode.get(),
       fallbackSummary: config.fallbackSummary.get(),
       ...config.taskContract.get() ? { taskContract: config.taskContract.get() } : {},

@@ -2,6 +2,7 @@
 // invoked by `decideStep` (`agent.ts`).
 
 import { isNoopEditCall } from './edit-modes/index.ts'
+import { SEARCH_TOOLS } from './defaults.ts'
 import { cleanFinalText, type Action } from './parse.ts'
 import {
   callKey,
@@ -11,6 +12,7 @@ import {
   duplicateRetryReminder,
   NOOP_EDIT_REMINDER,
   sameTargetFile,
+  SEARCH_BUDGET_REMINDER,
   targetFileSuffix,
   toolFailureReminder,
   type TurnState,
@@ -113,6 +115,8 @@ export interface GateOptions {
   readonly guards: boolean
   readonly maxConsecutiveFailures: number
   readonly duplicateGateMode?: DuplicateGateMode
+  /** Retrieval calls allowed per turn before search tools are withdrawn. */
+  readonly searchCallBudget: number
 }
 
 export type Gate =
@@ -145,6 +149,14 @@ export function gateToolCall(
   const { tool } = resolved
   const { args, repairs } = config.outputRepairs ? repairArguments(tool, action.args, resolved.aliased) : { args: action.args, repairs: [] }
   if (!config.guards) return { type: 'run', tool, args, repairs }
+  // Retrieval budget, enforced before the duplicate modes because none of them
+  // can see this loop: RWKV rewords a search every time, so each retry is a new
+  // call key and the exact-match gate never fires. Only a per-turn count ends it.
+  if (config.searchCallBudget > 0
+    && (SEARCH_TOOLS.has(tool.name) || SEARCH_TOOLS.has(tool.dshName))
+    && state.searchCalls >= config.searchCallBudget) {
+    return { type: 'closeout', reminder: SEARCH_BUDGET_REMINDER }
+  }
   const mode: DuplicateGateMode = config.duplicateGateMode ?? 'epoch'
   if (mode === 'off') {
     // Allow repeated calls without epoch/adjacent blocking; failure and worklist caps below still apply.

@@ -3,7 +3,7 @@
 // runner_turn.go, runner_answer_fallback.go). DSH executes the tools and keeps
 // the history, so the turn state is rebuilt from that history on every request.
 
-import { FOLDED_OUTPUT_MARKER } from './defaults.ts'
+import { FOLDED_OUTPUT_MARKER, SEARCH_TOOLS } from './defaults.ts'
 import { cleanFinalText, type ParseErrorKind } from './parse.ts'
 import { recordToolCall, toolResponse, type Entry } from './prompt.ts'
 import type { Args, WireTool } from './tools.ts'
@@ -36,6 +36,19 @@ export const NOOP_EDIT_REMINDER = 'That edit call was rejected because old_strin
 
 export const DUPLICATE_FAILED_RETRY_REMINDER = 'That tool call was rejected because it repeats an earlier failed call with the exact same arguments. '
   + 'Do not repeat the same call. Inspect the previous error and change the arguments, try a different tool, or answer directly.'
+
+/**
+ * Closeout text when a turn has spent its retrieval budget.
+ *
+ * Reworded queries are why this exists instead of the duplicate gate: four
+ * searches with four different wordings share no call key, so the exact-match
+ * gate never fires and only a per-turn count can stop the loop. The wording says
+ * the results are above, because they are — auto-fold archives older pairs but
+ * the latest result stays inline.
+ */
+export const SEARCH_BUDGET_REMINDER = `Search is unavailable for the rest of this turn: the searches already run are enough.
+Answer the current task now from the Tool results above using your own knowledge, and say plainly what could not be verified.
+Do not ask to search again.`
 
 /** harness v26: the first repeat of a successful call gets one more decision with an edit hint. */
 export function duplicateRetryReminder(tools: readonly WireTool[]): string {
@@ -252,6 +265,12 @@ export interface TurnState {
   readonly steps: number
   /** Consecutive worklist calls (`todo_plan`/`todo_update`) since the last workspace call. */
   readonly consecutiveWorklistCalls: number
+  /**
+   * Retrieval calls executed in the current turn (`web_search` / `web_fetch`).
+   * Counted separately from `steps` because the duplicate gate cannot see them:
+   * every retry carries a reworded query, so no two ever share a call key.
+   */
+  readonly searchCalls: number
   readonly results: readonly TurnResult[]
   readonly successfulCalls: number
   /**
@@ -314,6 +333,7 @@ export function analyzeTurn(history: readonly HistoryItem[], options: TurnOption
   const results: TurnResult[] = []
   let workspaceSteps = 0
   let consecutiveWorklistCalls = 0
+  let searchCalls = 0
   let successfulCalls = 0
   let lastCallKey = ''
   let lastCallOk = false
@@ -340,6 +360,7 @@ export function analyzeTurn(history: readonly HistoryItem[], options: TurnOption
     }
     results.push({ name: item.name, ok: item.ok })
     const isBookkeeping = BOOKKEEPING_TOOLS.has(calledName) || BOOKKEEPING_TOOLS.has(item.name)
+    if (SEARCH_TOOLS.has(calledName) || SEARCH_TOOLS.has(item.name)) searchCalls++
     if (isBookkeeping) {
       consecutiveWorklistCalls++
     } else {
@@ -419,6 +440,7 @@ export function analyzeTurn(history: readonly HistoryItem[], options: TurnOption
     task: first?.kind === 'user' ? first.text : '',
     steps: workspaceSteps,
     consecutiveWorklistCalls,
+    searchCalls,
     results,
     successfulCalls,
     successKeys,

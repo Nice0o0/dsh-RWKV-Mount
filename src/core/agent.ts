@@ -14,6 +14,7 @@ import {
   DEFAULT_MAX_STEPS,
   DEFAULT_PROTOCOL_RETRIES,
   DEFAULT_RELAY_CARD_MAX_TOKENS,
+  DEFAULT_SEARCH_CALL_BUDGET,
 } from './defaults.ts'
 import {
   cleanFinalText,
@@ -106,6 +107,12 @@ export interface HarnessConfig {
   readonly guards: boolean
   /** Duplicate gate mode when `guards` is true: 'epoch' (default), 'bounded', 'adjacent', or 'off'. */
   readonly duplicateGateMode?: DuplicateGateMode
+  /**
+   * Retrieval calls (`web_search` / `web_fetch`) allowed in one turn before the
+   * search tools are withdrawn. The exact-argument duplicate gate cannot see a
+   * reworded query, so this count is what bounds a search loop.
+   */
+  readonly searchCallBudget: number
   /** Attempt-2 answer prefill mode: 'default', 'zh-only' (avoids English opener collision), or 'none'. */
   readonly answerOpenerMode?: 'default' | 'zh-only' | 'none'
   /** Whether answer-stage failure replaces empty outputs with "I looked up..." summary (default true). */
@@ -126,6 +133,7 @@ export const DEFAULT_HARNESS: HarnessConfig = {
   answerMaxTokens: DEFAULT_ANSWER_MAX_TOKENS,
   outputRepairs: true,
   guards: true,
+  searchCallBudget: DEFAULT_SEARCH_CALL_BUDGET,
   sampling: AGENT_FAST_SAMPLING,
 }
 

@@ -48,4 +48,23 @@ export const DEFAULT_AUTOFOLD_BACKBONE_MAX_TOKENS = 2000
 export const DEFAULT_KEEP_RECENT_PAIRS = 2
 export const DEFAULT_AUTOFOLD_KEEP_RECENT_PAIRS = 3
 
+/**
+ * Search calls allowed in one user turn before the search tools are withdrawn.
+ *
+ * The duplicate gate keys on the exact arguments, which is right for `read` or
+ * `edit`: the same call twice means the same file. It is useless for retrieval,
+ * because RWKV rewords the query every time — each retry is a new key, so
+ * nothing ever looks repeated. Observed on 2.9B: the user asked "你可以调用工具
+ * 吗", the base model searched four times with four different queries, and since
+ * auto-fold archives earlier tool pairs it never saw the results it had already
+ * fetched, so it searched again.
+ *
+ * Two leaves room for a real task (search, then refine with what came back).
+ * Past that the model is inventing new words rather than learning anything.
+ */
+export const DEFAULT_SEARCH_CALL_BUDGET = 2
+
+/** Tool names that make a retrieval call; each budget applies per turn. */
+export const SEARCH_TOOLS: ReadonlySet<string> = new Set(['web_search', 'web_fetch'])
+
 export const FOLDED_OUTPUT_MARKER = '[Old '
