@@ -4,29 +4,34 @@
 
 ## 文件
 
-| 文件 | 大小 | 类型 | 用途 |
-|---|---|---|---|
-| `neko-adapter.pth` | 23.7 MB | MiSS adapter | 猫娘人格 |
-| `neko-state.pth` | 10.5 MB | state | 猫娘人格（体积更小）|
-| `svg-adapter.pth` | 23.7 MB | MiSS adapter | 画 SVG |
-| `tables-adapter.pth` | 23.7 MB | MiSS adapter | 生成 Markdown 表格 |
-| `capabilities.json` | — | 能力卡 | 上面四个的挂载配置 |
-
-共 81 MB。
+| 文件 | 大小 | 类型 | 基模 | 用途 |
+|---|---|---|---|---|
+| `neko-adapter.pth` | 23.7 MB | MiSS adapter | g1l 2.9B | 猫娘人格 |
+| `neko-state.pth` | 10.5 MB | state | g1l 2.9B | 猫娘人格（体积更小）|
+| `svg-adapter.pth` | 23.7 MB | MiSS adapter | g1l 2.9B | 画 SVG（旧版，输出不稳定）|
+| `svg-adapter-g1m.pth` | 23.7 MB | MiSS adapter | **g1m 2.9B** | 画 SVG（重训版）|
+| `tables-adapter.pth` | 23.7 MB | MiSS adapter | g1l 2.9B | 生成 Markdown 表格 |
+| `capabilities.json` | — | 能力卡 | — | 挂载配置 |
 
 ## 绑定关系（重要）
 
-这些文件都是**给 RWKV-7 2.9B 训练的**：
+adapter 只在**训练它的那个基模**上有效。manifest 里带 `base_fingerprint`，挂到别的基模上服务端会在推理时返回 400：
 
 ```
-基模: rwkv7-g1l-2.9b-20261031-ctx34304.pth
-      32 层 / C=2560 / 40 heads / head_size 64
-架构: RWKV-7
+{"error":"MiSS target incompatible with base model dimensions"}
 ```
 
-adapter 的 manifest 里带 `base_fingerprint`，挂到别的基模上服务端会**直接拒绝**。
+注意注册（`POST /v1/adapters`）**不会**报错，要等到第一次真正生成才暴露。
+
+| 基模 | 指纹前缀 | 可用的 adapter |
+|---|---|---|
+| `rwkv7-g1l-2.9b-20261031-ctx34304` | `0e6015bc…` | neko、tables、svg-adapter |
+| `rwkv7-g1m-2.9b-20261130-ctx65536` | `1125ce1b…` | svg-adapter-g1m |
+| `rwkv7-g1m-7.2b-w8a16`（量化） | — | **无**（2.9B 的全都不兼容，7.2B 需要另训）|
+
 state 只校验结构（层数、形状、dtype），挂到同架构的其他 2.9B 上不会报错，但**效果会变差**——
-它没绑定权重指纹，这是 RVWK state 的已知风险。
+它没绑定权重指纹，这是 RWKV state 的已知风险。
+
 
 换基模（7.2B / 13.3B / 其他 checkpoint）需要重新训练。
 
