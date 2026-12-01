@@ -13,6 +13,7 @@ import {
   DEFAULT_MAX_CONSECUTIVE_FAILURES,
   DEFAULT_MAX_STEPS,
   DEFAULT_PROTOCOL_RETRIES,
+  DEFAULT_BLOCKED_RETRIES,
   DEFAULT_RELAY_CARD_MAX_TOKENS,
   DEFAULT_SEARCH_CALL_BUDGET,
 } from './defaults.ts'
@@ -88,6 +89,12 @@ export interface HarnessConfig {
   readonly maxConsecutiveFailures: number
   /** Re-asks after unparseable output within one request. */
   readonly protocolRetries: number
+  /**
+   * Rejected tool calls tolerated in one request before the answer is forced.
+   * Set to 0 where a retry cannot help — the router offers one tool, so a
+   * mis-named call has no corrected target to find.
+   */
+  readonly blockedRetries: number
   readonly decisionMaxTokens: number
   readonly answerMaxTokens: number
   readonly sampling: Sampling
@@ -129,6 +136,7 @@ export const DEFAULT_HARNESS: HarnessConfig = {
   maxSteps: DEFAULT_MAX_STEPS,
   maxConsecutiveFailures: DEFAULT_MAX_CONSECUTIVE_FAILURES,
   protocolRetries: DEFAULT_PROTOCOL_RETRIES,
+  blockedRetries: DEFAULT_BLOCKED_RETRIES,
   decisionMaxTokens: DEFAULT_DECISION_MAX_TOKENS,
   answerMaxTokens: DEFAULT_ANSWER_MAX_TOKENS,
   outputRepairs: true,
@@ -492,7 +500,11 @@ export async function decideStep(input: StepInput): Promise<StepResult> {
   let protocolRetries = 0
   let duplicateRetryUsed = false
   let blockedRetries = 0
-  for (let attempt = 0; attempt < config.protocolRetries + 4; attempt++) {
+  // The bound must cover both retry budgets: the last attempt is either the
+  // (protocolRetries+1)-th format re-ask or the (blockedRetries+1)-th blocked
+  // call. The +2 leaves room for one attempt that both counts.
+  const maxAttempts = Math.max(config.protocolRetries, config.blockedRetries) + 2
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const label = attempt === 0 ? 'decide' : 're-ask'
     const { output, result, prompt } = await generate([...base, ...extra], 'decision', label)
     decisionOutputs.push(output)
@@ -526,7 +538,7 @@ export async function decideStep(input: StepInput): Promise<StepResult> {
         if (gated.type === 'closeout') return answerStage([...base, ...extra], [gated.reminder])
         if (gated.type === 'duplicate-retry') duplicateRetryUsed = true
         extra.push(...gated.receipt)
-        if (++blockedRetries > 3) return config.guards ? answerStage([...base, ...extra], []) : done(rawFinal(output))
+        if (++blockedRetries > config.blockedRetries) return config.guards ? answerStage([...base, ...extra], []) : done(rawFinal(output))
         continue
       }
       case 'error':

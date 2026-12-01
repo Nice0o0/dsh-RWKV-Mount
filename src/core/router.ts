@@ -158,6 +158,13 @@ export async function routeCapability(options: RouteOptions): Promise<RouteDecis
       // decide should mount nothing, so the first non-call answer stands as a
       // decline.
       protocolRetries: 0,
+      // No retries for a rejected call either, for a different reason: routing
+      // offers exactly one tool, so a mis-named call has no target a retry could
+      // reach. RWKV answers "unknown tool" by trying near-synonyms — session
+      // 6bee2fe2 produced `search` → `search_tool` → `search_tool` → `search_tool`
+      // over four generations, none of which could ever resolve. A single decline
+      // is the whole point of the stage; the task then runs on the bare base model.
+      blockedRetries: 0,
     },
     generator: options.generator,
     rawSystem: routerSystemPrompt(ready, catalogText),

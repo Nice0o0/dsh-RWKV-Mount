@@ -31,6 +31,16 @@ export const DEFAULT_MAX_CONSECUTIVE_FAILURES = 2
 export const DEFAULT_PROTOCOL_RETRIES = 2
 export const DEFAULT_DECISION_MAX_TOKENS = 4096
 export const DEFAULT_ANSWER_MAX_TOKENS = 4096
+/**
+ * Rejected tool calls (unknown name, duplicate, blocked) tolerated in one
+ * request before the harness forces an answer.
+ *
+ * The router sets this to 0. Routing offers exactly one tool, so any other
+ * name is unresolvable: RWKV's retries only wander through near-synonyms
+ * (`search` → `search_tool` → `search_web`) and each one costs a generation.
+ * Session-6bee2fe2 spent seven generations on one request that way.
+ */
+export const DEFAULT_BLOCKED_RETRIES = 3
 
 export const DEFAULT_RELAY_BUDGET_TOKENS = 8000
 export const DEFAULT_RELAY_CARD_MAX_TOKENS = 768

@@ -47,6 +47,7 @@ export interface Settings {
   maxSteps: number
   maxConsecutiveFailures: number
   protocolRetries: number
+  blockedRetries: number
   decisionMaxTokens: number
   answerMaxTokens: number
   sampling: {
@@ -129,6 +130,9 @@ export const Config = z.object({
   maxSteps: z.natural().default(DEFAULT_HARNESS.maxSteps).description('Tool calls per user turn before the forced closeout.').volatile(),
   maxConsecutiveFailures: z.natural().default(DEFAULT_HARNESS.maxConsecutiveFailures).volatile(),
   protocolRetries: z.natural().default(DEFAULT_HARNESS.protocolRetries).volatile(),
+  blockedRetries: z.natural().default(DEFAULT_HARNESS.blockedRetries)
+    .description('Rejected tool calls tolerated per request before an answer is forced; the router always uses 0.')
+    .volatile(),
   decisionMaxTokens: z.natural().default(DEFAULT_HARNESS.decisionMaxTokens).volatile(),
   answerMaxTokens: z.natural().default(DEFAULT_HARNESS.answerMaxTokens).volatile(),
   sampling: z.object({
@@ -188,6 +192,7 @@ function settingsOf(config: Config): AdapterSettings {
       maxSteps: config.maxSteps.get(),
       maxConsecutiveFailures: config.maxConsecutiveFailures.get(),
       protocolRetries: config.protocolRetries.get(),
+      blockedRetries: config.blockedRetries.get(),
       decisionMaxTokens: config.decisionMaxTokens.get(),
       answerMaxTokens: config.answerMaxTokens.get(),
       sampling: config.sampling.get(),
