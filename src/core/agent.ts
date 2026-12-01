@@ -209,6 +209,76 @@ export interface StepResult {
   readonly foldedUnread?: readonly string[]
 }
 
+export interface BareStepInput {
+  /** DSH's own system message for this request, verbatim. */
+  readonly system: string
+  readonly history: readonly HistoryItem[]
+  readonly config: HarnessConfig
+  readonly generator: Generator
+  readonly signal?: AbortSignal
+  readonly sessionId?: string
+  readonly hooks?: StepHooks
+}
+
+/**
+ * One generation, no action protocol.
+ *
+ * DSH issues its own internal requests — the session title is the common one —
+ * and each carries a system message that already states the exact contract:
+ * "Return only the title on one line, in plain text of natural language, no
+ * quotes, no explanation". Passing that through `decideStep` appended the agent
+ * protocol underneath it (a `Choose one action:` block plus a tool catalog), so
+ * the model answered the protocol instead of the request: the title came back as
+ * `<tool_call>{"name":"no_tool","arguments":{"reason":"…the title could be
+ * 问候…"}}</tool_call>`, with the actual answer buried in `reason` and the 1590
+ * characters of reasoning in front of it.
+ *
+ * A request whose system message is a complete instruction needs no harness:
+ * this renders it as `System: …` plus the transcript and returns the model's text
+ * unchanged.
+ */
+export async function bareStep(input: BareStepInput): Promise<StepResult> {
+  const { config } = input
+  const entries: Entry[] = [
+    { role: 'system', text: input.system.trim() },
+    ...transcriptEntries(input.history, {
+      tools: [],
+      postToolReminder: '',
+      reminders: false,
+    }),
+  ]
+  const prompt = renderPrompt(entries, {
+    thinking: config.thinking,
+    historyEmptyThink: config.historyEmptyThink,
+  })
+  const stops = [...DECISION_STOPS]
+  const result = await input.generator.generate({
+    prompt,
+    maxTokens: config.answerMaxTokens,
+    stops,
+    sampling: config.sampling,
+    ...input.signal === undefined ? {} : { signal: input.signal },
+    ...input.sessionId === undefined ? {} : { sessionId: input.sessionId },
+  })
+  input.hooks?.trace?.({
+    stage: 'answer',
+    prompt,
+    output: result.text,
+    finish: result.finish,
+    action: 'bare',
+    outcome: result.finish === 'stop' ? 'final' : 'raw',
+    repairs: [],
+    ...result.stop === undefined ? {} : { stop: result.stop },
+  })
+  const text = cleanFinalText(result.text)
+  return {
+    decision: { type: 'final', text: text === '' ? result.text.trim() : text, via: 'bare' },
+    promptTokens: result.promptTokens ?? 0,
+    completionTokens: result.completionTokens ?? 0,
+    generations: 1,
+  }
+}
+
 const MAX_THINK_STOP_RESUMES = 4
 const THINK_CLOSE_TOKENS = 1024
 const CARD_FINISH_TOKENS = 384

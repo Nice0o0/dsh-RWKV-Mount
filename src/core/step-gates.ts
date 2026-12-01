@@ -29,7 +29,7 @@ import {
 } from './tools.ts'
 
 /** raw: guards off, output that did not parse is passed on as the answer text. */
-export type FinalVia = 'model' | 'exit' | 'answer-stage' | 'salvage' | 'summary' | 'raw'
+export type FinalVia = 'model' | 'exit' | 'answer-stage' | 'salvage' | 'summary' | 'raw' | 'bare'
 
 export type Decision =
   | {

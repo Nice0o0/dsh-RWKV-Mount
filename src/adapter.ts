@@ -20,7 +20,7 @@ import {
 } from '@deepseek-ai/dsh-llm'
 import { BackendError, type Generator } from './backend/generator.ts'
 import { LightningClient } from './backend/lightning.ts'
-import { decideStep, type GenerationTrace, type HarnessConfig } from './core/agent.ts'
+import { bareStep, decideStep, type GenerationTrace, type HarnessConfig } from './core/agent.ts'
 import {
   CardError,
   findCard,
@@ -350,26 +350,24 @@ export class RwkvMountAdapter extends LlmAdapter {
       // Observed exactly that: a greeting's title came back as a 24×24 icon and
       // was rendered as the assistant's answer.
       //
-      // Internal requests therefore run on the bare base model with the plain
-      // harness, no catalog lookup and no mount.
+      // Internal requests therefore run on the bare base model with no harness at
+      // all: DSH's own system message already is the whole instruction, and
+      // appending the action protocol under it made the model answer the protocol
+      // instead — a session title came back as a `no_tool` call with the title
+      // buried in `reason`.
       const purpose = typeof options.purpose === 'string' ? options.purpose : ''
       const internal = purpose !== '' && purpose !== 'chat' && purpose !== 'agent'
       if (internal) {
         writeLine({ stage: 'step', decision: 'internal-request', purpose })
-        return decideStep({
+        return bareStep({
+          system: options.system ?? systemText(options.messages),
           history,
-          tools: catalog,
           config: harness,
           generator: this.client(config),
-          ...systemHead === undefined ? {} : { systemHead },
           ...options.signal === undefined ? {} : { signal: options.signal },
           ...sessionId === undefined ? {} : { sessionId },
-          ...cwd === undefined ? {} : { cwd },
           hooks: {
             ...harness.thinking === 'full' ? { reasoning: reasoningDelta } : {},
-            attempt: label => {
-              if (attempts++ > 0 && reasoningOpen) reasoningDelta(`\n\n[harness: ${label}]\n\n`)
-            },
             trace: writeTrace,
           },
         })

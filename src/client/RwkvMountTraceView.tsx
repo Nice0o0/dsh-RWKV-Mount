@@ -11,6 +11,7 @@
 // work rather than DSH's; widths are proportional to `totalTokens` per request.
 
 import { useEffect, useMemo, useState } from 'react'
+import { rowsOf, type Row, type RowKind } from './trace-rows.ts'
 
 const TRACES_ROUTE = '/api/rwkv-mount/traces'
 const POLL_MS = 2000
@@ -58,17 +59,6 @@ interface TraceBody {
   readonly dir?: string
 }
 
-type RowKind = 'route' | 'mount' | 'answer' | 'internal'
-
-interface Row {
-  readonly kind: RowKind
-  readonly record: TraceRecord
-  /** DSH request ordinal, so consecutive rows of one request group together. */
-  readonly request: number
-  /** Token weight for the top bar; only the row that closed the request carries it. */
-  readonly tokens: number
-}
-
 const KIND_TAG: Record<RowKind, string> = {
   route: '路由',
   mount: '挂载',
@@ -105,38 +95,6 @@ function thinkOf(output: string): string {
   return text.slice(text.indexOf('>') + 1, end < 0 ? undefined : end).trim()
 }
 
-/**
- * Groups the flat record stream into rows.
- *
- * `stage: "route"` is the routing generation, `"mount"` is the resolved mount (no
- * generation of its own), `"step"` closes the request. Records carrying a
- * `purpose` are DSH's internal requests (session title) and never mount anything.
- */
-function rowsOf(records: readonly TraceRecord[]): Row[] {
-  const rows: Row[] = []
-  let request = 0
-  for (const record of records) {
-    if (record.stage === 'step') {
-      const kind: RowKind = record.purpose === undefined ? 'answer' : 'internal'
-      rows.push({ kind, record, request, tokens: record.totalTokens ?? 0 })
-      request++
-      continue
-    }
-    if (record.stage === 'route') {
-      rows.push({ kind: 'route', record, request, tokens: 0 })
-      continue
-    }
-    if (record.stage === 'mount') {
-      rows.push({ kind: 'mount', record, request, tokens: 0 })
-      continue
-    }
-    if (record.purpose !== undefined) {
-      rows.push({ kind: 'internal', record, request, tokens: 0 })
-      request++
-    }
-  }
-  return rows
-}
 
 function toneOf(row: Row): Tone {
   if (row.kind === 'internal') return 'neutral'
