@@ -75,11 +75,22 @@ export class TraceLocation {
     this.sessionsRoot = sessionsRoot
   }
 
-  /** Human-readable place, for the settings page. */
+  /**
+   * Human-readable place, for the settings page.
+   *
+   * The two middle segments are placeholders, not real names: DSH lays sessions
+   * out as `<sessionsRoot>/<workspace-slug>/<session-id>/`, and the settings page
+   * is describing the shape rather than one session. They are joined with `join`
+   * so the separators match the platform — a Windows root followed by POSIX
+   * slashes read as a broken path.
+   */
   describe(): string {
-    const place = this.customDir ?? `${this.sessionsRoot}/<工作区>/<会话>/${SESSION_TRACE_FILE}`
+    const place = this.customDir
+      ?? join(this.sessionsRoot, '<工作区>', '<会话>', SESSION_TRACE_FILE)
     const home = homedir()
-    return place.startsWith(`${home}/`) ? `~${place.slice(home.length)}` : place
+    return place.startsWith(`${home}/`) || place.startsWith(`${home}\\`)
+      ? `~${place.slice(home.length)}`
+      : place
   }
 
   /** The session's trace file; undefined while its DSH session directory does not exist yet. */
