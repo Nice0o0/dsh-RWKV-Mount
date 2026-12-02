@@ -1,6 +1,9 @@
-# g1m 2.9B (rwkv7-g1m-2.9b-20261130-ctx65536) — the current base
+# g1m 2.9B (rwkv7-g1m-2.9b-20261130-ctx65536)
 ade6bac6234546b603b1e7e42e77cf2c706f3d737173f177c999dc13c5d8e60e  neko-adapter-g1m.pth
 ba7b9572e02498570b36ecc2c0e1a74a644c8f1523cda618ea51ebfe41f6ff3b  svg-adapter-g1m.pth
+
+# g1m 7.2B (rwkv7-g1m-7.2b-w8a16, source a826471d…)
+0fff35c5bc8597191ff6293333e975795f77a4f2086e659b3ca2d13a281dade2  neko-adapter-72b.pth
 
 # g1l 2.9B (rwkv7-g1l-2.9b-20261031-ctx34304) — kept for the older base
 36fee0a0c90cfba7011277d4e17592fbd0eb1913c792df05d25085ad6d6c6de7  neko-adapter.pth

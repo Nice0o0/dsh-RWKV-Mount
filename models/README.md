@@ -6,13 +6,15 @@
 
 | 文件 | 大小 | 类型 | 基模 | 用途 |
 |---|---|---|---|---|
-| `neko-adapter-g1m.pth` | 23.7 MB | MiSS adapter | **g1m 2.9B** | 猫娘人格（重训，推荐）|
+| `neko-adapter-g1m.pth` | 23.7 MB | MiSS adapter | **g1m 2.9B** | 猫娘人格（2.9B 上用这个）|
 | `svg-adapter-g1m.pth` | 23.7 MB | MiSS adapter | **g1m 2.9B** | 画 SVG（重训）|
+| `neko-adapter-72b.pth` | 37.8 MB | MiSS adapter | **g1m 7.2B** | 猫娘人格（7.2B 上用这个）|
 | `neko-adapter.pth` | 23.7 MB | MiSS adapter | g1l 2.9B | 猫娘人格（旧）|
 | `neko-state.pth` | 10.5 MB | state | g1l 2.9B | 猫娘人格（旧，见下方说明）|
 | `svg-adapter.pth` | 23.7 MB | MiSS adapter | g1l 2.9B | 画 SVG（旧，输出不稳定）|
 | `tables-adapter.pth` | 23.7 MB | MiSS adapter | g1l 2.9B | 生成 Markdown 表格 |
-| `capabilities.json` | — | 能力卡 | — | 挂载配置（当前指向 g1m 的两个）|
+| `capabilities.json` | — | 能力卡 | — | 2.9B 的挂载配置 |
+| `capabilities-72b.json` | — | 能力卡 | — | 7.2B 的挂载配置 |
 
 ## 绑定关系（重要）
 
@@ -27,8 +29,10 @@ adapter 只在**训练它的那个基模**上有效。manifest 里带 `base_fing
 | 基模 | 指纹前缀 | 可用的 adapter |
 |---|---|---|
 | `rwkv7-g1l-2.9b-20261031-ctx34304` | `0e6015bc…` | neko、tables、svg-adapter |
-| `rwkv7-g1m-2.9b-20261130-ctx65536` | `1125ce1b…` | **neko-adapter-g1m、svg-adapter-g1m** |
-| `rwkv7-g1m-7.2b-w8a16`（量化） | — | **无**（2.9B 的全都不兼容，7.2B 需要另训）|
+| `rwkv7-g1m-2.9b-20261130-ctx65536` | `1125ce1b…` | neko-adapter-g1m、svg-adapter-g1m |
+| `rwkv7-g1m-7.2b-w8a16`（量化） | `a826471d…` | **neko-adapter-72b** |
+
+7.2B 的量化版在 `.rwkvq.source.json` 里记录了源 BF16 的 SHA256，而 adapter 的 manifest 用的正是同一个值，所以量化模型和 BF16 训练的 adapter 能对上。
 
 state 只校验结构（层数、形状、dtype），挂到同架构的其他 2.9B 上不会报错，但**效果会变差**——
 它没绑定权重指纹，这是 RWKV state 的已知风险。
@@ -47,9 +51,25 @@ state 只校验结构（层数、形状、dtype），挂到同架构的其他 2.
 
 **训练步数不是越多越好。** step-200 是人格最优点（4/4），继续训练到 1100 步反而掉到 2/4，而 loss 从 1.37 一路降到 0.83。loss 下降在本任务里表示模型在拟合语料的表层统计，不是在学人格映射。选 checkpoint 要看行为探针，不要看 loss。
 
+## g1m 7.2B 的实测结果
+
+12 GB 显存装不下 7.2B 的 BF16 权重（14.4 GB），所以走 RWKV-PEFT 的 NF4 加载路径（`--quant nf4`）：冻结的基模以 4 bit 常驻，只训练 MiSS 的 D 矩阵。
+
+| | 人格（5 条探针）| 通用能力（7 条探针）|
+|---|---|---|
+| **neko-adapter-72b（step-250）** | **3/5** | **7/7** |
+| g1m 2.9B（step-200） | 4/4（4 条探针）| 5/5（5 条探针）|
+
+**7.2B 的性价比明显更低**：训练慢 16 倍（每优化步 38.5 秒 vs 5.5 秒），人格覆盖没有更好，通用能力确实更强。唯一一条稳定失败的是「你喜欢我吗」——它会退到基模的 AI 免责声明，因为 NekoQA 里没有这类自指提问的样本。
+
+两个运行细节值得记下来：
+
+- **`epoch_steps` 的单位是 training batch，不是优化步。** 配 `--accumulate_grad_batches 32` 时，`--epoch_steps 400` 只等于 12.5 个优化步，第一次训练因此在 26 步就结束了。
+- **`train.py` 不支持断点续训**（`trainer.fit()` 不带 `ckpt_path`）。续训靠新加的 `--init_adapter <ckpt>` 加载可训练张量，优化器状态从头开始。
+
 ## 更换基模
 
-换基模（7.2B / 13.3B / 其他 checkpoint）需要重新训练。7.2B 的 adapter 训练需要 BF16 权重（14.4 GB），12 GB 显存装不下，需要更长的显存或 CPU offload。
+换基模（7.2B / 13.3B / 其他 checkpoint）需要重新训练。7.2B 走 NF4 路径可以在 12 GB 上训练（实测峰值约 7.6 GB），代价是每步 38.5 秒。
 
 ## 使用
 
