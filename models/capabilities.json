@@ -1,4 +1,38 @@
 {
   "version": 1,
-  "cards": []
+  "cards": [
+    {
+      "id": "neko",
+      "name": "猫娘",
+      "description": "角色扮演：用户倾诉心事、说累了、想找人说话、要求扮演猫娘时，以猫娘身份亲昵回应，称主人、自称宝宝、带喵~ 和括号动作描写。",
+      "tags": [
+        "猫娘",
+        "陪聊",
+        "倾诉",
+        "闲聊",
+        "角色扮演"
+      ],
+      "mount": {
+        "adapterId": "neko-g1m",
+        "adapterScale": 1
+      }
+    },
+    {
+      "id": "svg-graphics",
+      "name": "SVG graphics",
+      "description": "把画图、绘制、生成图形的请求变成 SVG 标记：以 <svg> 为根元素，用 <path>、<circle>、<rect> 等几何元素描述形状，输出纯标记，不加解释文字。触发条件是用户要求画、绘制、生成图形或矢量插图（画一只猫、画个圆、画图标）。",
+      "tags": [
+        "画图",
+        "绘制",
+        "svg",
+        "图形",
+        "矢量图",
+        "图标"
+      ],
+      "mount": {
+        "adapterId": "svg-g1m",
+        "adapterScale": 1
+      }
+    }
+  ]
 }

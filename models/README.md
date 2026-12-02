@@ -6,12 +6,13 @@
 
 | 文件 | 大小 | 类型 | 基模 | 用途 |
 |---|---|---|---|---|
-| `neko-adapter.pth` | 23.7 MB | MiSS adapter | g1l 2.9B | 猫娘人格 |
-| `neko-state.pth` | 10.5 MB | state | g1l 2.9B | 猫娘人格（体积更小）|
-| `svg-adapter.pth` | 23.7 MB | MiSS adapter | g1l 2.9B | 画 SVG（旧版，输出不稳定）|
-| `svg-adapter-g1m.pth` | 23.7 MB | MiSS adapter | **g1m 2.9B** | 画 SVG（重训版）|
+| `neko-adapter-g1m.pth` | 23.7 MB | MiSS adapter | **g1m 2.9B** | 猫娘人格（重训，推荐）|
+| `svg-adapter-g1m.pth` | 23.7 MB | MiSS adapter | **g1m 2.9B** | 画 SVG（重训）|
+| `neko-adapter.pth` | 23.7 MB | MiSS adapter | g1l 2.9B | 猫娘人格（旧）|
+| `neko-state.pth` | 10.5 MB | state | g1l 2.9B | 猫娘人格（旧，见下方说明）|
+| `svg-adapter.pth` | 23.7 MB | MiSS adapter | g1l 2.9B | 画 SVG（旧，输出不稳定）|
 | `tables-adapter.pth` | 23.7 MB | MiSS adapter | g1l 2.9B | 生成 Markdown 表格 |
-| `capabilities.json` | — | 能力卡 | — | 挂载配置 |
+| `capabilities.json` | — | 能力卡 | — | 挂载配置（当前指向 g1m 的两个）|
 
 ## 绑定关系（重要）
 
@@ -26,14 +27,29 @@ adapter 只在**训练它的那个基模**上有效。manifest 里带 `base_fing
 | 基模 | 指纹前缀 | 可用的 adapter |
 |---|---|---|
 | `rwkv7-g1l-2.9b-20261031-ctx34304` | `0e6015bc…` | neko、tables、svg-adapter |
-| `rwkv7-g1m-2.9b-20261130-ctx65536` | `1125ce1b…` | svg-adapter-g1m |
+| `rwkv7-g1m-2.9b-20261130-ctx65536` | `1125ce1b…` | **neko-adapter-g1m、svg-adapter-g1m** |
 | `rwkv7-g1m-7.2b-w8a16`（量化） | — | **无**（2.9B 的全都不兼容，7.2B 需要另训）|
 
 state 只校验结构（层数、形状、dtype），挂到同架构的其他 2.9B 上不会报错，但**效果会变差**——
 它没绑定权重指纹，这是 RWKV state 的已知风险。
 
+## g1m 重训的实测结果
 
-换基模（7.2B / 13.3B / 其他 checkpoint）需要重新训练。
+在 g1m 2.9B 上用 `lr=1e-5`（adapter）/ `1e-4`（state）跑了 1200 步，同一份 NekoQA 数据：
+
+| | 人格（4 条探针）| 通用能力（5 条探针）|
+|---|---|---|
+| **neko-adapter-g1m（step-200）** | **4/4** | **5/5** |
+| neko state（全部 checkpoint） | **1/4** | 5/5 |
+| g1l 旧 adapter | 4/4 | 23.3%（-4.7 点）|
+
+**结论：用 adapter，不要用 state。** state 在 g1m 上人格只有 1/4，因为它改的是初始状态而不是逐层映射——模型知道"现在是猫娘语境"，但说不上来该用什么语气。它 best 的 checkpoint 也只覆盖「主人」一个标记。
+
+**训练步数不是越多越好。** step-200 是人格最优点（4/4），继续训练到 1100 步反而掉到 2/4，而 loss 从 1.37 一路降到 0.83。loss 下降在本任务里表示模型在拟合语料的表层统计，不是在学人格映射。选 checkpoint 要看行为探针，不要看 loss。
+
+## 更换基模
+
+换基模（7.2B / 13.3B / 其他 checkpoint）需要重新训练。7.2B 的 adapter 训练需要 BF16 权重（14.4 GB），12 GB 显存装不下，需要更长的显存或 CPU offload。
 
 ## 使用
 
