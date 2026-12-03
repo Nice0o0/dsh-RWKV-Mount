@@ -2,19 +2,28 @@
 
 本目录是**开箱即用**的能力包：直接把 `capabilities.json` 填进插件的 `catalogPath` 就能跑，不用自己训练。
 
-## 文件
+## 当前文件
+
+只保留在用的三个 adapter。旧基模（g1l）的产物在 `legacy-g1l/`，见下方。
 
 | 文件 | 大小 | 类型 | 基模 | 用途 |
 |---|---|---|---|---|
-| `neko-adapter-g1m.pth` | 23.7 MB | MiSS adapter | **g1m 2.9B** | 猫娘人格（2.9B 上用这个）|
-| `svg-adapter-g1m.pth` | 23.7 MB | MiSS adapter | **g1m 2.9B** | 画 SVG（重训）|
-| `neko-adapter-72b.pth` | 37.8 MB | MiSS adapter | **g1m 7.2B** | 猫娘人格（7.2B 上用这个）|
-| `neko-adapter.pth` | 23.7 MB | MiSS adapter | g1l 2.9B | 猫娘人格（旧）|
-| `neko-state.pth` | 10.5 MB | state | g1l 2.9B | 猫娘人格（旧，见下方说明）|
-| `svg-adapter.pth` | 23.7 MB | MiSS adapter | g1l 2.9B | 画 SVG（旧，输出不稳定）|
-| `tables-adapter.pth` | 23.7 MB | MiSS adapter | g1l 2.9B | 生成 Markdown 表格 |
-| `capabilities.json` | — | 能力卡 | — | 2.9B 的挂载配置 |
-| `capabilities-72b.json` | — | 能力卡 | — | 7.2B 的挂载配置 |
+| `neko-adapter-g1m.pth` | 23.7 MB | MiSS adapter | **g1m 2.9B** | 猫娘人格 |
+| `svg-adapter-g1m.pth` | 23.7 MB | MiSS adapter | **g1m 2.9B** | 画 SVG |
+| `neko-adapter-72b.pth` | 37.8 MB | MiSS adapter | **g1m 7.2B** | 猫娘人格 |
+| `capabilities.json` | — | 能力卡 | — | 2.9B 的挂载配置（neko + svg）|
+| `capabilities-72b.json` | — | 能力卡 | — | 7.2B 的挂载配置（neko）|
+
+## legacy-g1l/
+
+训练在 `rwkv7-g1l-2.9b-20261031-ctx34304` 上的旧产物，只为这个基模保留：
+
+| 文件 | 大小 | 类型 | 用途 |
+|---|---|---|---|
+| `neko-adapter.pth` | 23.7 MB | MiSS adapter | 猫娘人格 |
+| `neko-state.pth` | 10.5 MB | state | 猫娘人格（state 形式，见下方实测）|
+| `svg-adapter.pth` | 23.7 MB | MiSS adapter | 画 SVG（输出不稳定）|
+| `tables-adapter.pth` | 23.7 MB | MiSS adapter | Markdown 表格（数据集有缺陷）|
 
 ## 绑定关系（重要）
 
@@ -28,9 +37,9 @@ adapter 只在**训练它的那个基模**上有效。manifest 里带 `base_fing
 
 | 基模 | 指纹前缀 | 可用的 adapter |
 |---|---|---|
-| `rwkv7-g1l-2.9b-20261031-ctx34304` | `0e6015bc…` | neko、tables、svg-adapter |
 | `rwkv7-g1m-2.9b-20261130-ctx65536` | `1125ce1b…` | neko-adapter-g1m、svg-adapter-g1m |
-| `rwkv7-g1m-7.2b-w8a16`（量化） | `a826471d…` | **neko-adapter-72b** |
+| `rwkv7-g1m-7.2b-w8a16`（量化） | `a826471d…` | neko-adapter-72b |
+| `rwkv7-g1l-2.9b-20261031-ctx34304` | `0e6015bc…` | legacy-g1l/ 下的四个 |
 
 7.2B 的量化版在 `.rwkvq.source.json` 里记录了源 BF16 的 SHA256，而 adapter 的 manifest 用的正是同一个值，所以量化模型和 BF16 训练的 adapter 能对上。
 

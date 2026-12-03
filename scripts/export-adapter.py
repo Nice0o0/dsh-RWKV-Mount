@@ -37,9 +37,11 @@ def read_manifest(checkpoint_pth: str) -> bytes:
     to reproduce.
     """
     with zipfile.ZipFile(checkpoint_pth) as src:
-        names = [n for n in src.namelist() if n.endswith('/miss.json')]
+        # NoRA checkpoints carry `archive/nora.json` instead of `miss.json`;
+        # both hold the same manifest keys, only `method` and `layout` differ.
+        names = [n for n in src.namelist() if n.endswith(('/miss.json', '/nora.json'))]
         if not names:
-            raise SystemExit(f"{checkpoint_pth}: no miss.json in the archive")
+            raise SystemExit(f"{checkpoint_pth}: no miss.json or nora.json in the archive")
         manifest = json.loads(src.read(names[0]))
     manifest.pop('tensor_source', None)
     return json.dumps(manifest, indent=2).encode('utf-8')
@@ -62,18 +64,23 @@ def slim_state(checkpoint_pth: str) -> dict:
     return out
 
 
-def write_pth(state: dict, manifest: bytes, out_path: str) -> None:
-    """torch.save, then re-open the zip to add the manifest beside the data."""
+def write_pth(state: dict, manifest: bytes, out_path: str, manifest_name: str = "miss.json") -> None:
+    """torch.save into `archive/`, then append the manifest beside it.
+
+    torch names the archive root after the file's stem, so saving to
+    `<tmp>/archive.pth` yields entries under `archive/` already. That is the
+    layout the engine expects and the one peft2lightning.py produces; copying
+    entries under a *different* root instead would break the storage offsets the
+    pickle records.
+    """
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
-        raw = os.path.join(tmp, 'slim.pth')
+        raw = os.path.join(tmp, 'archive.pth')
         torch.save(state, raw)
-        # Rebuild the archive so the manifest sits next to archive/data.pkl.
-        # Copying entries through keeps torch's storage layout byte-identical.
         with zipfile.ZipFile(raw) as src, zipfile.ZipFile(out_path, 'w', zipfile.ZIP_STORED) as dst:
             for item in src.infolist():
                 dst.writestr(item, src.read(item.filename))
-            dst.writestr('archive/miss.json', manifest)
+            dst.writestr(f'archive/{manifest_name}', manifest)
 
 
 def main() -> None:
@@ -90,7 +97,11 @@ def main() -> None:
 
     manifest = read_manifest(src)
     state = slim_state(src)
-    write_pth(state, manifest, args.out)
+    # The engine picks its reader from the manifest entry name and then checks
+    # that name against the manifest's own `method`. NoRA packages must ship
+    # nora.json.
+    method = json.loads(manifest).get("method", "miss")
+    write_pth(state, manifest, args.out, "nora.json" if method == "nora" else "miss.json")
 
     before = os.path.getsize(src)
     after = os.path.getsize(args.out)

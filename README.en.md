@@ -37,19 +37,17 @@ catalog that wires them up.
 
 | File | Size | Kind | What it does |
 |---|---|---|---|
-| `neko-adapter.pth` | 23.7 MB | adapter | Catgirl persona |
-| `neko-state.pth` | 10.5 MB | state | Same persona, smaller, less collateral |
-| `svg-adapter.pth` | 23.7 MB | adapter | Draw SVG |
-| `tables-adapter.pth` | 23.7 MB | adapter | Markdown tables |
+| `neko-adapter-g1m.pth` | 23.7 MB | adapter | Catgirl persona |
+| `svg-adapter-g1m.pth` | 23.7 MB | adapter | Draw SVG |
+| `neko-adapter-72b.pth` | 37.8 MB | adapter | Catgirl persona on g1m **7.2B** |
 
 ```bash
 cd models
-for pair in "neko:neko-adapter.pth" "svg:svg-adapter.pth" "tables:tables-adapter.pth"; do
+for pair in "neko:neko-adapter-g1m.pth" "svg:svg-adapter-g1m.pth"; do
   id="${pair%%:*}"; file="${pair##*:}"
   curl -X POST "http://127.0.0.1:8010/v1/adapters" -H "Content-Type: application/json" \
     -d "{\"adapter_id\":\"$id\",\"path\":\"$(pwd)/$file\"}"
 done
-curl -X POST "http://127.0.0.1:8010/v1/state/upload" -F "file=@neko-state.pth"
 ```
 
 Then point `catalogPath` at `models/capabilities.json`.
@@ -95,11 +93,10 @@ server start (the server keeps them in memory only):
 
 ```bash
 cd models
-for pair in "neko:neko-adapter.pth" "svg:svg-adapter.pth" "tables:tables-adapter.pth"; do
+for pair in "neko:neko-adapter-g1m.pth" "svg:svg-adapter-g1m.pth"; do
   id="${pair%%:*}"; file="${pair##*:}"
   curl -X POST "http://127.0.0.1:8010/v1/adapters" -H "Content-Type: application/json"     -d "{\"adapter_id\":\"$id\",\"path\":\"$(pwd)/$file\"}"
 done
-curl -X POST "http://127.0.0.1:8010/v1/state/upload" -F "file=@neko-state.pth"
 # → {"state_id":"neko-state-01a2...", ...}
 ```
 
@@ -260,6 +257,7 @@ Details in [docs/routing.md](docs/routing.md).
 | [Settings](docs/settings.md) | Every field and its default |
 | [Training capabilities](docs/training.md) | Data sources, converters, byte rules, artifact checks |
 | [State vs adapter](docs/state-vs-adapter.md) | Measurements and stacking results |
+| [Merging adapters](docs/adapter-merging.md) | Six merge attempts, why each failed |
 | [Capability retention](docs/capability-retention.md) | Full benchmark method: datasets, per-benchmark scoring, prompt sensitivity |
 | [Troubleshooting](docs/troubleshooting.md) | Trace tab, on-disk format, symptoms |
 | [Relationship to dsh-rwkv-plugin](docs/relationship.md) | Coexistence, provider id conflict |

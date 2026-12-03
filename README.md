@@ -36,19 +36,17 @@
 
 | 文件 | 大小 | 类型 | 作用 |
 |---|---|---|---|
-| `neko-adapter.pth` | 23.7 MB | adapter | 猫娘人格 |
-| `neko-state.pth` | 10.5 MB | state | 同样的人格，体积更小、损伤更低 |
-| `svg-adapter.pth` | 23.7 MB | adapter | 画 SVG |
-| `tables-adapter.pth` | 23.7 MB | adapter | Markdown 表格 |
+| `neko-adapter-g1m.pth` | 23.7 MB | adapter | 猫娘人格 |
+| `svg-adapter-g1m.pth` | 23.7 MB | adapter | 画 SVG |
+| `neko-adapter-72b.pth` | 37.8 MB | adapter | 猫娘人格（g1m **7.2B** 用）|
 
 ```bash
 cd models
-for pair in "neko:neko-adapter.pth" "svg:svg-adapter.pth" "tables:tables-adapter.pth"; do
+for pair in "neko:neko-adapter-g1m.pth" "svg:svg-adapter-g1m.pth"; do
   id="${pair%%:*}"; file="${pair##*:}"
   curl -X POST "http://127.0.0.1:8010/v1/adapters" -H "Content-Type: application/json" \
     -d "{\"adapter_id\":\"$id\",\"path\":\"$(pwd)/$file\"}"
 done
-curl -X POST "http://127.0.0.1:8010/v1/state/upload" -F "file=@neko-state.pth"
 ```
 
 然后把设置里的 `catalogPath` 指向 [`models/capabilities.json`](models/capabilities.json) 即可。
@@ -92,12 +90,11 @@ llama.cpp 的 slot state 是对话前缀缓存，换个 prompt 就失效，做�
 
 ```bash
 cd models
-for pair in "neko:neko-adapter.pth" "svg:svg-adapter.pth" "tables:tables-adapter.pth"; do
+for pair in "neko:neko-adapter-g1m.pth" "svg:svg-adapter-g1m.pth"; do
   id="${pair%%:*}"; file="${pair##*:}"
   curl -X POST "http://127.0.0.1:8010/v1/adapters" -H "Content-Type: application/json" \
     -d "{\"adapter_id\":\"$id\",\"path\":\"$(pwd)/$file\"}"
 done
-curl -X POST "http://127.0.0.1:8010/v1/state/upload" -F "file=@neko-state.pth"
 # → {"state_id":"neko-state-01a2...", ...}
 ```
 
@@ -240,6 +237,7 @@ model_final_this_one_is_final.pth
 | [设置项](docs/settings.zh-CN.md) | 每个字段及其默认值 |
 | [训练能力](docs/training.zh-CN.md) | 数据集来源、转换脚本、字节规则、产物体检 |
 | [state vs adapter](docs/state-vs-adapter.zh-CN.md) | 实测对比与叠加结果 |
+| [多 adapter 合并](docs/adapter-merging.zh-CN.md) | 六种合并尝试全失败的原因与数据 |
 | [能力保留基准](docs/capability-retention.md) | 完整方法、各 benchmark 判分规则、prompt 敏感性 |
 | [排查](docs/troubleshooting.zh-CN.md) | RWKV 标签页、落盘格式、常见症状 |
 | [与 dsh-rwkv-plugin 的关系](docs/relationship.zh-CN.md) | 并存方式、provider id 冲突 |
