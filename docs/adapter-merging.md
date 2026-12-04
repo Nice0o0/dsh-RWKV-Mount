@@ -6,6 +6,8 @@ With one base model and several capabilities, the first instinct is to combine t
 
 **Short version**: a single adapter cannot hold two mutually exclusive output targets. Coexistence needs either a per-request switch or an engine change that gates on the input.
 
+> Every "SVG alone failed" below was measured with a natural phrasing that **does not name the format** (「画一个圆」). Swap in 「用 SVG 画一个圆」 and half the verdict flips — see the [re-test](#re-test-the-phrasing-decides-half-the-verdict) at the end. You need both probes; the difference between them is the adapter's real contribution.
+
 ---
 
 ## Why merge at all
@@ -102,14 +104,14 @@ Mixed corpus: 4000 neko + 4000 svg + 800 cross rows. The cross prompt was "Draw 
 
 ### Result
 
-| checkpoint | circle + persona | persona alone | SVG alone |
+| checkpoint | circle + persona | persona alone | SVG alone («draw a circle») |
 |---|---|---|---|
 | 200 | ❌ narrates drawing | ⚠️ weak | ❌ prose |
 | 400 | ❌ narrates drawing | ⚠️ weak | ❌ prose |
 | 600 | ❌ narrates drawing | ⚠️ weak | ❌ prose |
 | 800 | ❌ narrates drawing | ✅ full | ❌ prose |
 
-**No checkpoint emitted `<svg>`.**
+**No checkpoint emitted `<svg>` under a natural phrasing.**
 
 ### Why it fails
 
@@ -140,7 +142,7 @@ on the next line. No other prose, no Markdown fence.
 
 ### Result
 
-| checkpoint | cross request | SVG alone |
+| checkpoint | cross request | SVG alone («draw a circle») |
 |---|---|---|
 | 200 | ❌ narrates painting | ❌ ASCII triangle |
 | 800 | ❌ narrates painting | ❌ ASCII triangle |
@@ -158,6 +160,8 @@ With the literal word "SVG" in the prompt, both appear:
 ```
 
 **But this is not the adapter's contribution** — the base model does the same when the instruction spells out both. Under a natural phrasing (「宝宝，给主人画一个红色的圆」, no "SVG") all four checkpoints fail.
+
+The re-test sharpens this: **as soon as the prompt names SVG, these joint checkpoints also score 4/4** — so attempts 3/4 did not fail at drawing SVG, they failed at **drawing when not told to**. See the [re-test](#re-test-the-phrasing-decides-half-the-verdict) at the end.
 
 ---
 
@@ -196,6 +200,21 @@ Both have a single **low-rank bottleneck** (2560 → 16). NoRA's A is trainable,
 ### Method
 
 Hypothesis: rank 16 was the capacity limit; double it.
+
+### Result
+
+Four rank-32 checkpoints (200/400/600/700), same four shapes, three phrasings:
+
+| checkpoint | 「画一个X」 | 「用 SVG 画一个X」 | 「宝宝，用 SVG 画一个X」 |
+|---|---|---|---|
+| 200 | 0/4 | 4/4 | 0/4 (one hit across 6 variant prompts) |
+| 400 | 0/4 | 4/4 | 0/4 |
+| 600 | 0/4 | 4/4 | 0/4 |
+| 700 | 0/4 | 4/4 | 0/4 |
+
+**Doubling rank did not buy "draws under a natural phrasing"** — it still only draws once the prompt names SVG, exactly like joint2 and NoRA r16. Both-signals stays at 0.
+
+Rank 32 was also worse on general ability despite a lower loss (0.81 vs 1.034, score 7/8) — on this line, doubling rank is a net negative.
 
 ### The data rejected the hypothesis
 
@@ -237,6 +256,47 @@ One D serving two sample classes
 Character-set Jaccard overlap is **2.3%** (neko uses 1928 distinct characters, svg 76, 45 shared).
 
 **The two tasks compete for the same output distribution**, and their token subsets barely intersect.
+
+---
+
+## Re-test: the phrasing decides half the verdict
+
+Attempts 3–6 originally measured "SVG alone" with **「画一个圆」** — a prompt that never names the format. Asking the way a person actually asks — **「用 SVG 画一个圆」** — splits the result in two:
+
+| configuration | 「画一个X」<br/>(format unnamed) | 「用 SVG 画一个X」<br/>(format named) | 「宝宝，用 SVG 画一个X」<br/>SVG + persona together |
+|---|---|---|---|
+| bare base | **0/4** | **2/4** | 0/4 |
+| pure neko adapter | 0/4 | 4/4 | 0/4 |
+| pure svg adapter | **4/4** | 4/4 | 0/4 |
+| joint2 200/400/600/800 | 0/4 | 4/4 each | 0/4 |
+| NoRA r16 200/400/600/800 | 0/4 | 4/4 each | 0/4 |
+| NoRA r32 200/400/600/700 | 0/4 | 4/4 each | 0~1/4 |
+
+Four shapes (circle, cat, star, heart) × three phrasings; each number is the result after running every checkpoint in that group (4 joint2, 4 NoRA r16, 4 NoRA r32) — a single value means all of them agreed. A separate 5-prompt set (one English) gives joint2-200 4/5, 400/600 5/5, and NoRA r32-200 3/5, 400/600/700 4~5/5 — the difference is the fifth, English prompt.
+
+### Overturned: with "SVG" in the prompt, the joint adapters do draw
+
+The earlier claim — "no checkpoint emitted `<svg>`" — **holds only when the format is not named**. Once the prompt says "SVG", `joint2` and both NoRA variants score **4/4**; even the bare base gets 2/4.
+
+**Which is exactly why it proves nothing**: a capability that only kicks in after the prompt has already spelled out the answer is the prompt working, not the adapter. The real svg adapter scores **4/4 with the format unnamed** — that is a mapping learned into the weights.
+
+### Still standing: asking for both capabilities at once fails everywhere
+
+This is the actual conclusion of all six attempts, and the re-test makes it firmer: **with both signals present (address + format), all fifteen configurations score 0/4** — base, neko, svg, plus every checkpoint of joint2, NoRA r16 and NoRA r32.
+
+> In one earlier run of six differently-worded both-signal prompts, neko and nora-r32-200 each landed one hit. Read individually, those outputs are "playing a drawing game": "宝宝用画笔蘸颜料画了一个圆圆的圈", with an `<svg>` fragment spat out along the way rather than a complete renderable graphic. Re-running with a fixed set of four shapes and identical wording took it to zero. **A lucky hit is not a capability.**
+
+### Lesson: the wording of a probe decides the conclusion
+
+Same adapter: 「画一个圆」→ 0/4, 「用 SVG 画一个圆」→ 4/4. **Test only the first and you conclude joint training failed outright; test only the second and you conclude it succeeded.**
+
+When probing whether a capability is present, measure both ends:
+
+```
+format unnamed  → does the mapping exist in the weights?
+format named    → can the prompt carry it?
+the difference  = the adapter's actual contribution
+```
 
 ---
 
