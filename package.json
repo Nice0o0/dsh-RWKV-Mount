@@ -10,14 +10,14 @@
     "lib",
     "src",
     "scripts",
+    "vendor",
     "cordis.patch.yml"
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
     "prepare": "node scripts/build.mjs",
     "test": "node --test test/*.test.ts",
-    "mock": "node scripts/mock-lightning.ts",
-    "smoke": "node scripts/smoke.ts"
+    "mock": "node scripts/mock-lightning.ts"
   },
   "engines": {
     "node": ">=22"

@@ -1,8 +1,8 @@
 node_modules/
 
 # Build output of unrelated tools; lib/ maps are committed on purpose.
-!lib/*.map
 *.map
+!lib/*.map
 
 # lib/ IS committed: a git install has no build step (esbuild lives in
 # devDependencies, which pnpm skips for git sources), so the built bundle has to
@@ -24,7 +24,12 @@ training/
 
 # The shipped capability pack: these are intentional release artifacts.
 !models/*.pth
+!models/**/*.pth
 !models/SHA256SUMS
+
+# Python bytecode
+__pycache__/
+*.pyc
 
 # Editor and OS noise
 .DS_Store
