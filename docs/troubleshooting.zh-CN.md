@@ -12,9 +12,9 @@
 
 ```
 [只看兜底]              5 条记录 · 2 次路由 · 2 次选中能力 · 当前挂载 svg-graphics
-输入  ▓▓▓▓▓▓▓░░░▓▓▓░░░░░░
+请求  ▓▓▓▓▓▓▓░░░▓▓▓░░░░░░
 模型  rwkv-2.9b
-工具  1,234 token 总计
+总计  1,234 token 总计
 ┌──────────────────────────────────┬─────────────────────┐
 │ #1  路由   {"id":"none",...}      │ 挂载                 │
 │     挂载   未挂载，走裸基模        │ 能力  svg-graphics    │
@@ -37,7 +37,7 @@
 `~/.dsh/sessions/<工作区>/<会话>/rwkv-trace.jsonl`：
 
 ```json
-{"stage":"route",  "output":"<tool_call>{...}", "action":"router", "outcome":"run"}
+{"stage":"route",  "output":"<tool_call>{...}", "action":"tool mount_capability", "outcome":"run"}
 {"stage":"mount",  "mount":{"cardId":"svg-graphics","trigger":"first","via":"model","adapterId":"svg"}}
 {"stage":"step",   "decision":"final model", "mount":"svg-graphics", "totalTokens":512, "durationMs":3400}
 ```

@@ -1,6 +1,6 @@
 # Troubleshooting
 
-English | [简体中文](troubleshooting.zh-CN.md) | [Back to README](../README.md)
+English | [简体中文](troubleshooting.zh-CN.md) | [Back to README](../README.en.md)
 
 Start with the trace: it records each request's routing choice, the state/adapter actually mounted, and the exact bytes the model received. Most problems resolve at that layer.
 
@@ -12,9 +12,9 @@ A request bar proportional to tokens on top, then a ledger grouped by request:
 
 ```
 [only fallbacks]        5 records · 2 routes · 2 capabilities chosen · mounted svg-graphics
-input  ▓▓▓▓▓▓▓░░░▓▓▓░░░░░░
-model  rwkv-2.9b
-tools  1,234 tokens total
+request ▓▓▓▓▓▓▓░░░▓▓▓░░░░░░
+model   rwkv-2.9b
+total   1,234 tokens total
 ┌──────────────────────────────────┬─────────────────────┐
 │ #1  route  {"id":"none",...}     │ mount               │
 │     mount  nothing, bare base    │ capability svg-graphics │
@@ -32,7 +32,7 @@ Click a row to open the panel; click again to close. It shows the mounted `state
 `~/.dsh/sessions/<workspace>/<session>/rwkv-trace.jsonl`:
 
 ```json
-{"stage":"route",  "output":"<tool_call>{...}", "action":"router", "outcome":"run"}
+{"stage":"route",  "output":"<tool_call>{...}", "action":"tool mount_capability", "outcome":"run"}
 {"stage":"mount",  "mount":{"cardId":"svg-graphics","trigger":"first","via":"model","adapterId":"svg"}}
 {"stage":"step",   "decision":"final model", "mount":"svg-graphics", "totalTokens":512, "durationMs":3400}
 ```

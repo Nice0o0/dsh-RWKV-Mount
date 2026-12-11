@@ -1,5 +1,7 @@
 # 能力保留基准：猫娘 state vs adapter
 
+简体中文 | [返回 README](../README.md)
+
 ## 结论
 
 **标准 benchmark prompt 下，adapter 有约 5 分的能力损失，state 基本无损。**
@@ -102,6 +104,7 @@ curl -sSL "$M/openai/openai_humaneval/resolve/main/openai_humaneval/test-00000-o
 curl -sSL "https://huggingface.co/datasets/HuggingFaceH4/MATH-500/resolve/main/test.jsonl" -o math500.jsonl
 
 # 2. 抽题（每项 50，固定种子 1234，保证三种挂载用同一批题）
+# 注：下面两条评测脚本为当时本地临时脚本，目前未随本仓库一起提交，命令保留作方法参考：
 cd /path/to/dsh-rwkv-mount
 python scripts/build-bench-set.py --input /path/to/datasets/bench --out data/bench --limit 50
 

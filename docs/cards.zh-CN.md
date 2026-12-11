@@ -66,7 +66,7 @@ state/adapter 学的是「**特定前缀 → 答案**」的映射。如果训练
 2. **卡里写 `system`**（当前做法，不用重训，但挂载期间会丢掉 DSH 的工具引导）
 
 ```json
-{ "id": "svg", "mount": { "adapterId": "svg" }, "system": "<训练时用的那段 System>" }
+{ "id": "svg", "description": "把画图请求生成 SVG 图形。", "mount": { "adapterId": "svg" }, "system": "<训练时用的那段 System>" }
 ```
 
 ---

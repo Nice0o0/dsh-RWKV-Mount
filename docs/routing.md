@@ -1,6 +1,6 @@
 # When the mount is re-decided
 
-English | [简体中文](routing.zh-CN.md) | [Back to README](../README.md)
+English | [简体中文](routing.zh-CN.md) | [Back to README](../README.en.md)
 
 Default: route once on the first message, then keep the mount. One route costs a generation, and switching invalidates the server's prefix cache.
 
@@ -11,13 +11,14 @@ Default: **route once on the first message, then keep the mount.** One route cos
 | Trigger | When |
 |---|---|
 | `first` | The session's first message |
-| `explicit` | An explicit request to switch ("switch to the tables capability") |
+| `cleared` | First message after the session mount was cleared |
+| `explicit` | An explicit request to switch ("switch to the tables capability") or `routeEveryMessage` is on |
 | `topic-shift` | The new message's topic is too far from the mounted capability |
 | `mount-unavailable` | The mounted state/adapter disappeared from the server |
-| `filler` | The message is only an acknowledgement or greeting |
 | `directive` | The message carried an `@` directive, or a fixed mount is set |
-| `retry` | The last route failed (backend unreachable) |
+| `retry` | The last route failed (backend unreachable) or `refreshEveryMessages` elapsed |
 
+> Bare acknowledgements and greetings short-circuit directly with `via: "filler"` without spending a routing generation.
 > Edit instructions like "change it to blue" do **not** re-route — only a switch verb adjacent to a capability word (capability/mode/adapter/state) counts.
 
 | Setting | Default | Meaning |

@@ -29,36 +29,49 @@
 | 下载体积 | 1.9 GB（gzip 的单个 JSON 数组）|
 | 可用行数 | 扫描 68,715 张表，保留 20,000 张同类结构 |
 
+### 人格：liumindmind/NekoQA-10K
+
+| | |
+|---|---|
+| 地址 | https://huggingface.co/datasets/liumindmind/NekoQA-10K |
+| 内容 | 10,066 条中文猫娘问答对，`{instruction, output}` |
+| 许可证 | Apache-2.0 |
+
 ## 转换脚本
+
+### 人格
+
+```bash
+node scripts/build-persona-corpus.ts \
+  --input /path/to/NekoQA-10K.json \
+  --out data/neko.jsonl \
+  --persona "You are a catgirl assistant. Call the user 主人, end sentences with 喵~ or 的说喵, and keep a cute, clingy, anime tone."
+```
 
 ### SVG
 
 ```bash
-# 1. 下载（走代理）
-export https_proxy=http://127.0.0.1:7890
+# 1. 下载（如需代理可自行设置 https_proxy）
 for lic in cc0 Apache PD MIT; do
   curl -sSL "https://huggingface.co/datasets/nyuuzyou/svgrepo/resolve/main/svgrepo-${lic}.jsonl.zst" \
     -o "/path/to/datasets/svgrepo/${lic}.jsonl.zst"
 done
 
 # 2. 转成训练语料
-cd .
 for lic in cc0 Apache PD MIT; do
   node --experimental-strip-types scripts/build-corpus-from-dataset.ts \
     --input "/path/to/datasets/svgrepo/${lic}.jsonl.zst" \
     --out "data/p2-${lic}.jsonl" --limit 30000 --max-tokens 900
 done
-cat data/p2-*.jsonl > data/svg-real2.jsonl   # 67,831 条
+cat data/p2-*.jsonl > data/svg-real.jsonl   # 67,831 条
 ```
 
 ### 表格
 
 ```bash
-export https_proxy=http://127.0.0.1:7890
 curl -sSL "https://huggingface.co/datasets/penfever/wikitables/resolve/main/tables.json.gz" \
   -o "/path/to/datasets/wikitables/tables.json.gz"
 
-cd .
 node --experimental-strip-types scripts/build-tables-from-wikitables.ts \
   --input "/path/to/datasets/wikitables/tables.json.gz" \
   --out data/tables-real.jsonl --limit 20000
@@ -110,16 +123,26 @@ rwkv_miss_tune: Training row exceeds ctx; use a longer context bucket (truncatio
 
 ```bash
 # SVG adapter
-./rwkv_miss_tune.exe \
-  --model /path/to/rwkv7-g1l-2.9b.pth \
-  --data ./data/svg-real2.jsonl \
+./rwkv_miss_tune \
+  --model /path/to/rwkv7-g1m-2.9b.pth \
+  --data ./data/svg-real.jsonl \
   --output training/svg-real-miss \
   --vocab ./rwkv_vocab_v20230424.txt --rank 16 --alpha 16 --targets all \
   --ctx 1024 --chunk 512 --batch-size 8 --epochs 1 --max-steps 800 \
-  --lr 0.0001 --lr-final 0.00001 --warmup-steps 20 --wkv_tape --save-every 200
+  --lr 0.00002 --lr-final 0.000002 --warmup-steps 20 --wkv_tape --save-every 200
+
+# state（注意学习率与 adapter 不可混用）
+./rwkv_state_tune \
+  --model /path/to/rwkv7-g1m-2.9b.pth \
+  --data ./data/neko.jsonl \
+  --output training/neko-state \
+  --ctx 1024 --chunk 512 --batch-size 16 --max-steps 1200 \
+  --lr 1e-4 --lr-final 1e-5 --warmup-steps 10
 
 # tables adapter 同上，只换 --data / --output
 ```
+
+> **学习率最容易踩坑**：`rwkv_state_tune` 文档默认 `--lr 1.0`，实际用 `0.3` 跑 640 步 loss 卡在 1.66 且输出乱码；改用 Adam `1e-4`（或 `--optimizer muon --lr 0.02 --lr-final 0.002`）才收敛到可用输出。Adam 与 Muon 的学习率不可互换。
 
 ## 语料格式
 
@@ -180,10 +203,10 @@ tables adapter 输出：
   | South | 2105 | 141500 |
   | East | 1520 | 133200 |
   South has the highest Orders at 2,105; across all 3 rows the total is 5,540.
-  ✅ 完美
+  ✅ 表格格式与最大值正确（注：汇总算术 1840+2105+1520 实际应为 5,465，2.9B 仍有心算误差）
 ```
 
-**换三张未见过的表格全部正确**（水果销量 / 学生成绩 / 网站流量），包括正确的最大值判断：
+**换三张未见过的表格都能稳定输出合法 Markdown 表格**（水果销量 / 学生成绩 / 网站流量），但 2.9B 在结论句的数值比较/求和上仍会出现算术失误（例如下表最大值实为 Alice 92、总和实为 255）：
 
 ```
 | Name | Score | Grade |
@@ -194,7 +217,7 @@ tables adapter 输出：
 Cara has the highest Score at 85; across all 3 rows the total is 225.
 ```
 
-这是真实泛化，不是记忆训练集。
+这说明表格**格式**确实泛化了（不是记忆训练集），同时也暴露了 2.9B 基模自身的算术上限。
 
 ### 最终产物体检（loss 0.003）
 
@@ -211,7 +234,7 @@ Cara has the highest Score at 85; across all 3 rows the total is 225.
 
 ```bash
 node scripts/build-corpus-from-dataset.ts ...   # 67,831 条
-./rwkv_miss_tune.exe ... --max-steps 800 --lr 0.00002 --lr-final 0.000002
+./rwkv_miss_tune ... --max-steps 800 --lr 0.00002 --lr-final 0.000002
 # → loss 1.16 → 0.71
 ```
 
@@ -266,7 +289,7 @@ tables 的 loss 0.003 略有过拟合迹象，但泛化到未见表格仍然正�
 | 不同样本数 | 55（重复 300 次）| 67,831（SVG）/ 20,000（tables）|
 | 训练 loss | 0.07 | 1.2–1.7（更高但更健康）|
 | scale=1 通用对话 | ❌ 空 | ✅ 有输出 |
-| scale=1 离题提问 | ❌ 回 SVG | ⚠️ `2 2;`（退化）|
+| scale=1 离题提问 | ❌ 回 SVG | 早期 checkpoint ⚠️ `2 2;`，最终 800 步 ✅ `"2+2 is 4."` |
 | 结论 | 记忆 | 学习中 |
 
 **loss 变高不是倒退。** 55 样本的 0.07 是背下了答案；真实数据的 1.2 是在真正的分布上学习。
@@ -276,8 +299,6 @@ tables 的 loss 0.003 略有过拟合迹象，但泛化到未见表格仍然正�
 ## 复现完整流程
 
 ```bash
-cd .
-
 # 1. 生成语料（见上文）
 # 2. 训练（见上文）
 # 3. 体检 —— 必须过，否则不要挂
@@ -285,7 +306,7 @@ node --experimental-strip-types scripts/health-check.ts \
   --adapter svg-real --scales 0.1,0.3,0.5,1
 
 # 4. 写进能力卡
-#    { "id": "svg", "mount": { "adapterId": "svg-real", "adapterScale": <体检通过的 scale> } }
+#    { "id": "svg", "description": "把画图请求生成 SVG 图形。", "mount": { "adapterId": "svg-real", "adapterScale": <体检通过的 scale> } }
 ```
 
 ## 许可证
@@ -297,5 +318,6 @@ node --experimental-strip-types scripts/health-check.ts \
 | svgrepo PD 子集 | Public Domain |
 | svgrepo MIT 子集 | MIT |
 | penfever/wikitables | 维基百科内容，CC BY-SA 派生 |
+| liumindmind/NekoQA-10K | Apache-2.0 |
 
 训练产物用于本地实验没有问题；若对外分发，需按上表标注来源。

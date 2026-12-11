@@ -32,30 +32,28 @@ A **state** changes which initial state the model enters the task from; an **ada
 
 ## Pre-trained capabilities
 
-Skip training entirely: [`models/`](models/) ships four ready-to-mount files for RWKV-7 2.9B, plus a
-catalog that wires them up.
+Skip training entirely: [`models/`](models/) ships three ready-to-mount **g1m** adapters (two for 2.9B and one for 7.2B; older g1l artifacts live under `models/legacy-g1l/`), plus catalogs that wire them up.
 
-| File | Size | Kind | What it does |
-|---|---|---|---|
-| `neko-adapter-g1m.pth` | 23.7 MB | adapter | Catgirl persona |
-| `svg-adapter-g1m.pth` | 23.7 MB | adapter | Draw SVG |
-| `neko-adapter-72b.pth` | 37.8 MB | adapter | Catgirl persona on g1m **7.2B** |
+| File | Size | Kind | Base model | What it does |
+|---|---|---|---|---|
+| `neko-adapter-g1m.pth` | 23.7 MB | adapter | g1m **2.9B** | Catgirl persona |
+| `svg-adapter-g1m.pth` | 23.7 MB | adapter | g1m **2.9B** | Draw SVG |
+| `neko-adapter-72b.pth` | 37.8 MB | adapter | g1m **7.2B** | Catgirl persona |
+
+For **g1m 2.9B** (the registered `adapter_id` values must match [`models/capabilities.json`](models/capabilities.json)):
 
 ```bash
 cd models
-for pair in "neko:neko-adapter-g1m.pth" "svg:svg-adapter-g1m.pth"; do
+for pair in "neko-g1m:neko-adapter-g1m.pth" "svg-g1m:svg-adapter-g1m.pth"; do
   id="${pair%%:*}"; file="${pair##*:}"
   curl -X POST "http://127.0.0.1:8010/v1/adapters" -H "Content-Type: application/json" \
     -d "{\"adapter_id\":\"$id\",\"path\":\"$(pwd)/$file\"}"
 done
 ```
 
-Then point `catalogPath` at `models/capabilities.json`.
+Then point `catalogPath` at [`models/capabilities.json`](models/capabilities.json) (for g1m **7.2B**, register `neko-72b:neko-adapter-72b.pth` and point `catalogPath` at [`models/capabilities-72b.json`](models/capabilities-72b.json)).
 
-> **These are 2.9B-only.** The adapters carry a `base_fingerprint` and the server rejects them on a
-> different base model. States check structure but not provenance, so a wrong base loads silently and
-> just works worse. See [models/README.md](models/README.md) for the exact checkpoint and the
-> measured trade-offs.
+> **Each adapter only works on the base model it was trained on.** Adapters carry a `base_fingerprint` and the server rejects them on a different base at inference time. States (in `models/legacy-g1l/`) check structure only, so a wrong base loads silently and degrades output. See [models/README.md](models/README.md) (Chinese) for exact checkpoints and trade-offs.
 
 ## Quick start
 
@@ -68,7 +66,7 @@ https://github.com/Nice0o0/dsh-RWKV-Mount
 ```
 
 Install, then choose **Enable now**. A **RWKV Mount** section appears under **Settings**, and an
-**RWKV** tab appears in every conversation.
+**RWKV Mount** tab appears in every conversation.
 
 > Building from source instead: `npm install && npm run build` produces `lib/index.js` (host) and
 > `lib/client.js` (settings page). Point **Add plugin** at the local folder, or
@@ -83,21 +81,24 @@ cache that a different prompt invalidates, so it cannot mount anything.
 Download the release for your platform and start it:
 
 ```bash
-./rwkv_lighting_cuda   --model-path /path/to/rwkv7-g1l-2.9b-*.pth   --vocab-path ./rwkv_vocab_v20230424.txt   --host 127.0.0.1 --port 8010
+./rwkv_lighting_cuda \
+  --model-path /path/to/rwkv7-g1m-2.9b-*.pth \
+  --vocab-path ./rwkv_vocab_v20230424.txt \
+  --host 127.0.0.1 --port 8010
 ```
 
 ### 3. Load the capabilities
 
-The [`models/`](models/) folder ships four ready-to-mount files for 2.9B. Register them once per
+The [`models/`](models/) folder ships ready-to-mount g1m adapters. Register them once per
 server start (the server keeps them in memory only):
 
 ```bash
 cd models
-for pair in "neko:neko-adapter-g1m.pth" "svg:svg-adapter-g1m.pth"; do
+for pair in "neko-g1m:neko-adapter-g1m.pth" "svg-g1m:svg-adapter-g1m.pth"; do
   id="${pair%%:*}"; file="${pair##*:}"
-  curl -X POST "http://127.0.0.1:8010/v1/adapters" -H "Content-Type: application/json"     -d "{\"adapter_id\":\"$id\",\"path\":\"$(pwd)/$file\"}"
+  curl -X POST "http://127.0.0.1:8010/v1/adapters" -H "Content-Type: application/json" \
+    -d "{\"adapter_id\":\"$id\",\"path\":\"$(pwd)/$file\"}"
 done
-# → {"state_id":"neko-state-01a2...", ...}
 ```
 
 No pre-trained file fits your use case? Train your own — see [docs/training.md](docs/training.md).
@@ -114,10 +115,10 @@ Under **Settings → RWKV Mount**:
 
 Changes apply on the next message — no restart. Press **Refresh status**: seeing
 `N / M capabilities mountable` means the catalog and the server agree. Then send a message and open
-the **RWKV** tab to watch the routing decision and the mount.
+the **RWKV Mount** tab to watch the routing decision and the mount.
 
 > Prefer your own catalog? [`examples/capabilities.filled.json`](examples/capabilities.filled.json) is
-> the same three cards; edit the `adapterId` values and point `catalogPath` at your copy. The schema
+> a three-card example template (neko, SVG, data tables); edit the `adapterId` values and point `catalogPath` at your copy. The schema
 > is documented in [docs/cards.md](docs/cards.md).
 
 ---
@@ -171,7 +172,7 @@ measurements above.
 | Way | Where | Scope | Extra generations |
 |---|---|---|---|
 | **Message directive** | `@state:xxx` in the chat box | That one message | **0** |
-| **Fixed mount** | Settings → 固定挂载 | Every message | **0** |
+| **Fixed mount** | Settings → Fixed mount | Every message | **0** |
 | **Capability routing** | Automatic | Fallback | 1 |
 
 ```
@@ -190,11 +191,11 @@ A capability that rewrites how the model talks can also damage how it thinks. Me
 across six benchmarks (50 each from mmlu, hellaswag, winogrande, gsm8k, MATH-500, HumanEval), with the
 catgirl persona mounted:
 
-| | mmlu | hellaswag | winogrande | gsm8k | MATH-500 | **avg** |
-|---|---:|---:|---:|---:|---:|---:|
-| bare | 28% | 38% | 30% | 46% | 26% | **28.0%** |
-| + state | **38%** | **52%** | 12% | **50%** | 20% | **28.7%** |
-| + adapter | 24% | 22% | **34%** | 48% | 12% | **23.3%** |
+| | mmlu | hellaswag | winogrande | gsm8k | MATH-500 | HumanEval | **avg** |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| bare | 28% | 38% | 30% | 46% | 26% | 0% | **28.0%** |
+| + state | **38%** | **52%** | 12% | **50%** | 20% | 0% | **28.7%** |
+| + adapter | 24% | 22% | **34%** | 48% | 12% | 0% | **23.3%** |
 
 **The adapter costs about 5 points; the state costs nothing measurable.** The adapter's damage
 concentrates in reasoning (hellaswag 38% → 22%) and competition maths (MATH-500 26% → 12%) — it changes
@@ -222,11 +223,13 @@ generation, and switching invalidates the server's prefix cache.
 | Trigger | When |
 |---|---|
 | `first` | the session's first message |
-| `explicit` | the user asks to switch ("switch to the tables capability") |
+| `cleared` | the first message after the session mount was cleared |
+| `explicit` | the user asks to switch ("switch to the tables capability") or `routeEveryMessage` is on |
 | `topic-shift` | the message shares too little with the mounted capability's topic |
 | `mount-unavailable` | the mounted state/adapter has disappeared from the server |
-| `filler` | the message is only an acknowledgement or greeting, with nothing to route on |
-| `retry` | the previous route failed (backend unreachable) |
+| `retry` | the previous route failed (backend unreachable) or `refreshEveryMessages` elapsed |
+
+(Note: bare acknowledgements/greetings short-circuit directly with `via: "filler"` without spending a routing generation.)
 
 Details in [docs/routing.md](docs/routing.md).
 
@@ -245,8 +248,6 @@ Details in [docs/routing.md](docs/routing.md).
 
 ---
 
----
-
 ## Documentation
 
 | Document | Contents |
@@ -258,7 +259,7 @@ Details in [docs/routing.md](docs/routing.md).
 | [Training capabilities](docs/training.md) | Data sources, converters, byte rules, artifact checks |
 | [State vs adapter](docs/state-vs-adapter.md) | Measurements and stacking results |
 | [Merging adapters](docs/adapter-merging.md) | Six merge attempts, why each failed |
-| [Capability retention](docs/capability-retention.md) | Full benchmark method: datasets, per-benchmark scoring, prompt sensitivity |
+| [Capability retention](docs/capability-retention.md) | Full benchmark method: datasets, per-benchmark scoring, prompt sensitivity (Chinese) |
 | [Troubleshooting](docs/troubleshooting.md) | Trace tab, on-disk format, symptoms |
 | [Relationship to dsh-rwkv-plugin](docs/relationship.md) | Coexistence, provider id conflict |
 | [Development](docs/development.md) | Bundling, tests, code layout |
@@ -267,6 +268,8 @@ Details in [docs/routing.md](docs/routing.md).
 
 ## Credits
 
-The idea comes from [From State Tuning and MiSS to Dynamic State & Adapter Loading](https://zhuanlan.zhihu.com/p/2084593015339991309) (Alic-Li) — "Base + State + Adapter = the model this request actually runs"; the engine and training tools are [rwkv_lightning_cuda](https://github.com/Alic-Li/rwkv_lightning_cuda); the plugin skeleton and wire protocol come from [dsh-rwkv-plugin](https://github.com/No-22-Github/dsh-rwkv-plugin); the model and method from [RWKV](https://github.com/BlinkDL/RWKV-LM) (Apache-2.0) and [MiSS](https://arxiv.org/abs/2409.15371).
+The idea comes from [From State Tuning and MiSS to Dynamic State & Adapter Loading](https://zhuanlan.zhihu.com/p/2084593015339991309) (Alic-Li) — "Base + State + Adapter = the model this request actually runs"; the engine and training tools are [rwkv_lightning_cuda](https://github.com/Alic-Li/rwkv_lightning_cuda); the plugin skeleton and wire protocol come from [dsh-rwkv-plugin](https://github.com/No-22-Github/dsh-rwkv-plugin); the model, tokenizer, and method from [RWKV](https://github.com/BlinkDL/RWKV-LM) (Apache-2.0), [rwkv-tokenizer](https://github.com/cahya-wirawan/rwkv-tokenizer) (MIT OR Apache-2.0), and [MiSS](https://arxiv.org/abs/2409.15371).
+
+Training datasets: [svgrepo](https://huggingface.co/datasets/nyuuzyou/svgrepo) (CC0/Apache/PD/MIT subsets), [wikitables](https://huggingface.co/datasets/penfever/wikitables) (Wikipedia, CC BY-SA derived), and [NekoQA-10K](https://huggingface.co/datasets/liumindmind/NekoQA-10K) (Apache-2.0).
 
 Released under [MIT](LICENSE).

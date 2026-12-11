@@ -12,7 +12,7 @@
 
 | 字段 | 说明 |
 |---|---|
-| 模型列表 | 每个含 `id` / `baseURL` / `model` / `apiKey` / `contextWindow` / 兜底 `stateId`、`adapterId` |
+| 模型列表 | 每个含 `id`、`name`、`baseURL`、`model`、`apiKey`、`headers`、`contextWindow`、单模型 `thinking` / `historyEmptyThink`、兜底 `stateId` / `adapterId` |
 
 ### 能力与挂载
 
@@ -36,7 +36,15 @@
 | `maxSteps` | 15 | 超过后撤工具强制收尾 |
 | `maxConsecutiveFailures` | 2 | |
 | `protocolRetries` | 2 | 格式重问次数 |
+| `blockedRetries` | 3 | 执行阶段被拦截/未知工具的重试次数（路由阶段固定为 0） |
 | `decisionMaxTokens` / `answerMaxTokens` | 4096 | |
+| `sampling` | `{ temperature: 0.35, topK: 65536, topP: 0.85, presencePenalty: 0.5, frequencyPenalty: 0.2, penaltyDecay: 0.996 }` | RWKV 采样参数 |
+| `taskContract` | `''` | 追加到系统提示末尾的 `Task-specific contract` |
+| `toolMode` | `'mapped'` | `mapped`（映射为 RWKV 工具 schema）/ `passthrough` |
+| `toolNames` | `'dsh'` | `dsh` / `trained` 工具命名风格 |
+| `excludeTools` | `[]` | 对模型隐藏的工具名列表 |
+| `currentDate` | true | 在系统提示里附加当前日期行 |
+| `timeZone` | `''` | `currentDate` 使用的 IANA 时区；留空取本机时区 |
 | `editMode` | `'tolerant'` | `tolerant` / `line-edit` / `literal` |
 | `historyMode` | `'auto-fold'` | `auto-fold` / `full` / `worklist` / `relay` |
 
@@ -47,6 +55,10 @@
 | `loopGuard` | true | 客户端复读截断 |
 | `outputRepairs` | true | 解析容错、工具名/参数纠正 |
 | `guards` | true | 格式重问、重复拦截、强制收尾 |
+| `duplicateGateMode` | `'bounded'` | 重复调用拦截模式：`bounded` / `epoch` / `adjacent` / `off` |
+| `searchCallBudget` | 2 | 每轮 `web_search` / `web_fetch` 上限（0 表示关闭） |
+| `answerOpenerMode` | `'zh-only'` | 收尾阶段开头引导：`zh-only` / `default` / `none` |
+| `fallbackSummary` | false | 收尾阶段提取为空时是否回退到摘要文本 |
 | `recordTraces` | true | 写 `rwkv-trace.jsonl`（对话视图的 RWKV Mount 标签页） |
 | `traceDir` | `''` | 空 = 写在 DSH 会话目录旁边 |
 

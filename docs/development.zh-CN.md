@@ -8,7 +8,7 @@
 
 ```bash
 npm run build                        # 打包 host + client
-npm test                             # 52 个测试
+npm test                             # 单元测试（109 个）
 
 node scripts/mock-lightning.ts       # 假后端，用于无 GPU 自测
 node scripts/route-probe.ts ...      # 路由质量探针

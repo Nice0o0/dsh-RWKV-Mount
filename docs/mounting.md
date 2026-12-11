@@ -1,6 +1,6 @@
 # Three ways to mount
 
-English | [简体中文](mounting.zh-CN.md) | [Back to README](../README.md)
+English | [简体中文](mounting.zh-CN.md) | [Back to README](../README.en.md)
 
 Highest priority first: message directive > fixed mount > capability routing. The first two skip the router and cost no extra generation.
 
@@ -11,7 +11,7 @@ Highest priority first:
 | Way | Where | Scope | Extra generations |
 |---|---|---|---|
 | **Message directive** | `@state:xxx` in the chat box | That one message | **0** (skips routing) |
-| **Fixed mount** | Settings → 固定挂载 | Every message | **0** (skips routing) |
+| **Fixed mount** | Settings → Fixed mount | Every message | **0** (skips routing) |
 | **Capability routing** | Automatic | Fallback | 1 |
 
 ### Message directives
@@ -40,7 +40,7 @@ Three deliberate decisions:
 
 ### Fixed mount
 
-Fill in a state/adapter in **Settings → 固定挂载** and every message uses it, skipping the router entirely. The inputs offer the server's actual ids as suggestions.
+Fill in a state/adapter in **Settings → Fixed mount** and every message uses it, skipping the router entirely. The inputs offer the server's actual ids as suggestions.
 
 It is mutually exclusive with routing: while a fixed mount is set, `catalogPath` cards are not used.
 

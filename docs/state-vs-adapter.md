@@ -1,6 +1,6 @@
 # State vs adapter: measurements
 
-English | [简体中文](state-vs-adapter.zh-CN.md) | [Back to README](../README.md)
+English | [简体中文](state-vs-adapter.zh-CN.md) | [Back to README](../README.en.md)
 
 Same corpus, same step count (2.9B, rank 16).
 

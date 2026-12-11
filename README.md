@@ -32,26 +32,28 @@
 
 ## 预训练能力（开箱即用）
 
-不想自己训练：[`models/`](models/) 里直接给了四个给 RWKV-7 2.9B 用、可立即挂载的文件，以及把它们串起来的配置。
+不想自己训练：[`models/`](models/) 里直接提供了三个给 RWKV-7 **g1m** 用、可立即挂载的 adapter（两份 2.9B、一份 7.2B；旧版 g1l 产物归档在 `models/legacy-g1l/`），以及把它们串起来的配置。
 
-| 文件 | 大小 | 类型 | 作用 |
-|---|---|---|---|
-| `neko-adapter-g1m.pth` | 23.7 MB | adapter | 猫娘人格 |
-| `svg-adapter-g1m.pth` | 23.7 MB | adapter | 画 SVG |
-| `neko-adapter-72b.pth` | 37.8 MB | adapter | 猫娘人格（g1m **7.2B** 用）|
+| 文件 | 大小 | 类型 | 适用基模 | 作用 |
+|---|---|---|---|---|
+| `neko-adapter-g1m.pth` | 23.7 MB | adapter | g1m **2.9B** | 猫娘人格 |
+| `svg-adapter-g1m.pth` | 23.7 MB | adapter | g1m **2.9B** | 画 SVG |
+| `neko-adapter-72b.pth` | 37.8 MB | adapter | g1m **7.2B** | 猫娘人格 |
+
+以 **g1m 2.9B** 为例（注册 ID 需与 [`models/capabilities.json`](models/capabilities.json) 一致）：
 
 ```bash
 cd models
-for pair in "neko:neko-adapter-g1m.pth" "svg:svg-adapter-g1m.pth"; do
+for pair in "neko-g1m:neko-adapter-g1m.pth" "svg-g1m:svg-adapter-g1m.pth"; do
   id="${pair%%:*}"; file="${pair##*:}"
   curl -X POST "http://127.0.0.1:8010/v1/adapters" -H "Content-Type: application/json" \
     -d "{\"adapter_id\":\"$id\",\"path\":\"$(pwd)/$file\"}"
 done
 ```
 
-然后把设置里的 `catalogPath` 指向 [`models/capabilities.json`](models/capabilities.json) 即可。
+然后把设置里的 `catalogPath` 指向 [`models/capabilities.json`](models/capabilities.json) 即可（若使用 g1m **7.2B**，注册 `neko-72b:neko-adapter-72b.pth` 并指向 [`models/capabilities-72b.json`](models/capabilities-72b.json)）。
 
-> **只能配 2.9B。** adapter 带 `base_fingerprint`，挂到别的基模服务端会直接拒绝；state 只校验结构不校验来源，挂错了不报错，只是效果变差。具体基模版本与实测取舍见 [models/README.md](models/README.md)。
+> **每个 adapter 只能配训练它的基模。** adapter 带 `base_fingerprint`，挂到别的基模服务端会在推理时直接拒绝；旧版 `legacy-g1l/` 里的 state 只校验结构不校验来源，挂错了不报错，只是效果变差。具体基模版本与实测取舍见 [models/README.md](models/README.md)。
 
 ---
 
@@ -65,7 +67,7 @@ done
 https://github.com/Nice0o0/dsh-RWKV-Mount
 ```
 
-安装后选**立即启用**。之后**设置**里会多出 **RWKV Mount** 一栏，每个会话的顶部会多一个 **RWKV** 标签页。
+安装后选**立即启用**。之后**设置**里会多出 **RWKV Mount** 一栏，每个会话的顶部会多一个 **RWKV Mount** 标签页。
 
 > 从源码构建：`npm install && npm run build` 会产出 `lib/index.js`（宿主）和 `lib/client.js`（设置页）。
 > 把**添加插件**指向本地目录，或填 `link:/绝对路径/dsh-RWKV-Mount`。
@@ -79,23 +81,22 @@ llama.cpp 的 slot state 是对话前缀缓存，换个 prompt 就失效，做�
 
 ```bash
 ./rwkv_lighting_cuda \
-  --model-path /path/to/rwkv7-g1l-2.9b-*.pth \
+  --model-path /path/to/rwkv7-g1m-2.9b-*.pth \
   --vocab-path ./rwkv_vocab_v20230424.txt \
   --host 127.0.0.1 --port 8010
 ```
 
 ### 3. 加载能力文件
 
-[`models/`](models/) 里已有四个给 2.9B 用现成文件。每次启动服务后注册一次（服务只把它们放在内存里）：
+[`models/`](models/) 里已有现成的 g1m adapter 文件。每次启动服务后注册一次（服务只把它们放在内存里）：
 
 ```bash
 cd models
-for pair in "neko:neko-adapter-g1m.pth" "svg:svg-adapter-g1m.pth"; do
+for pair in "neko-g1m:neko-adapter-g1m.pth" "svg-g1m:svg-adapter-g1m.pth"; do
   id="${pair%%:*}"; file="${pair##*:}"
   curl -X POST "http://127.0.0.1:8010/v1/adapters" -H "Content-Type: application/json" \
     -d "{\"adapter_id\":\"$id\",\"path\":\"$(pwd)/$file\"}"
 done
-# → {"state_id":"neko-state-01a2...", ...}
 ```
 
 现成的不合用？自己训一份，见 [docs/training.zh-CN.md](docs/training.zh-CN.md)。
@@ -111,9 +112,9 @@ done
 | **catalogPath** | [`models/capabilities.json`](models/capabilities.json) 的绝对路径 |
 
 改完下一条消息就生效，不用重启。点**刷新状态**，看到 `可挂载 N / M 个能力` 就说明配置对上了。
-之后发一条消息，打开会话顶部的 **RWKV** 标签页，就能看到这一步路由选了什么、实际挂了什么。
+之后发一条消息，打开会话顶部的 **RWKV Mount** 标签页，就能看到这一步路由选了什么、实际挂了什么。
 
-> 想用自己的能力卡？[`examples/capabilities.filled.json`](examples/capabilities.filled.json) 就是同样三张卡，
+> 想用自己的能力卡？可以参考 [`examples/capabilities.filled.json`](examples/capabilities.filled.json)（含猫娘、SVG、表格三张示例卡），
 > 改掉里面的 `adapterId`，再把 `catalogPath` 指向你的副本。字段说明见 [docs/cards.zh-CN.md](docs/cards.zh-CN.md)。
 
 ---
@@ -155,7 +156,7 @@ model_final_this_one_is_final.pth
 - **三种指定挂载的方式**：让基模自己选、在设置里固定、或按消息临时覆盖。
 - **能力卡片即配置**：一个 JSON 文件描述有哪些能力、各自挂什么。
 - **挂载前先校验**：引用了服务端不存在的 id 的卡片不会交给路由模型。
-- **内置轨迹查看器**：会话顶部的 **RWKV** 标签页显示每次请求的路由选择、实际挂载、以及模型收到的原始字节。
+- **内置轨迹查看器**：会话顶部的 **RWKV Mount** 标签页显示每次请求的路由选择、实际挂载、以及模型收到的原始字节。
 
 ---
 
@@ -181,11 +182,11 @@ model_final_this_one_is_final.pth
 
 一个改「怎么说话」的能力，也可能改坏「怎么思考」。用 300 道题（mmlu / hellaswag / winogrande / gsm8k / MATH-500 / HumanEval 各 50 道）测了挂载猫娘人格之后的表现：
 
-| | mmlu | hellaswag | winogrande | gsm8k | MATH-500 | **平均** |
-|---|---:|---:|---:|---:|---:|---:|
-| 裸基模 | 28% | 38% | 30% | 46% | 26% | **28.0%** |
-| + state | **38%** | **52%** | 12% | **50%** | 20% | **28.7%** |
-| + adapter | 24% | 22% | **34%** | 48% | 12% | **23.3%** |
+| | mmlu | hellaswag | winogrande | gsm8k | MATH-500 | HumanEval | **平均** |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 裸基模 | 28% | 38% | 30% | 46% | 26% | 0% | **28.0%** |
+| + state | **38%** | **52%** | 12% | **50%** | 20% | 0% | **28.7%** |
+| + adapter | 24% | 22% | **34%** | 48% | 12% | 0% | **23.3%** |
 
 **adapter 掉了约 5 分，state 没有可测量的损失。** adapter 的损伤集中在推理（hellaswag 38% → 22%）和竞赛数学（MATH-500 26% → 12%）——它改的是每层六类权重，有附带损伤是预期内的。state 只动 `time_state`（10.5 MB vs 23.7 MB），落在裸基模的噪声范围内。
 
@@ -205,11 +206,13 @@ model_final_this_one_is_final.pth
 | 触发 | 时机 |
 |---|---|
 | `first` | 会话第一条消息 |
-| `explicit` | 明确要求切换（「切换到表格能力」）|
+| `cleared` | 会话挂载被清空后的下一条消息 |
+| `explicit` | 明确要求切换（「切换到表格能力」）或开启 `routeEveryMessage` |
 | `topic-shift` | 和已挂载能力的话题相似度过低 |
 | `mount-unavailable` | 挂着的 state/adapter 在服务端消失了 |
-| `filler` | 消息只是应答或寒暄，没有可路由的内容 |
-| `retry` | 上次路由失败（后端不可达）|
+| `retry` | 上次路由失败（后端不可达）或达到 `refreshEveryMessages` 周期 |
+
+（注：纯应答/寒暄会直接短路为 `via: "filler"`，不消耗路由生成。）
 
 细节见 [docs/routing.zh-CN.md](docs/routing.zh-CN.md)。
 
@@ -224,6 +227,7 @@ model_final_this_one_is_final.pth
 - **不支持并行工具调用**（RWKV 单步一个调用）。
 - **图片 / 附件**会变成 `[image]` / `[file]` 占位符。
 - **训练需要与原权重同精度的基模**：量化基模仅支持推理。
+- **`adapterScale` 默认按 manifest 里的 1.0**：小语料训出来的 adapter 可能过触发，建议实测后写进卡片配置。
 
 ---
 
@@ -254,6 +258,7 @@ model_final_this_one_is_final.pth
 基于 [dsh-rwkv-plugin](https://github.com/No-22-Github/dsh-rwkv-plugin)（MIT）、
 [rwkv_lightning_cuda](https://github.com/Alic-Li/rwkv_lightning_cuda)、
 [RWKV](https://github.com/BlinkDL/RWKV-LM)（Apache-2.0）、
+[MiSS](https://arxiv.org/abs/2409.15371)、
 [rwkv-tokenizer](https://github.com/cahya-wirawan/rwkv-tokenizer)（MIT OR Apache-2.0）。
 
 训练数据来自 [svgrepo](https://huggingface.co/datasets/nyuuzyou/svgrepo)（CC0/Apache/PD/MIT 子集）、

@@ -1,6 +1,6 @@
 # Training capability files
 
-English | [简体中文](training.zh-CN.md) | [Back to README](../README.md)
+English | [简体中文](training.zh-CN.md) | [Back to README](../README.en.md)
 
 The plugin only mounts; the artifacts are yours to train. This page covers where the data comes from,
 how to turn it into a corpus, the training parameters that actually work, the byte-level rules the
@@ -56,8 +56,7 @@ node scripts/build-persona-corpus.ts \
 ### SVG
 
 ```bash
-# download (a mirror is usually faster than the main site)
-export https_proxy=http://127.0.0.1:7890
+# download (set https_proxy if your environment requires a proxy)
 for lic in cc0 Apache PD MIT; do
   curl -sSL "https://huggingface.co/datasets/nyuuzyou/svgrepo/resolve/main/svgrepo-${lic}.jsonl.zst" \
     -o "/path/to/datasets/svgrepo/${lic}.jsonl.zst"
@@ -193,7 +192,7 @@ tables adapter:
   South has the highest Orders at 2,105; across all 3 rows the total is 5,540.
 ```
 
-Three unseen tables were also correct (fruit sales, student scores, traffic), including the maximum:
+Three unseen tables also came back as valid Markdown tables (fruit sales, student scores, traffic) — though the 2.9B base model still made arithmetic slips in the summary sentence (e.g. `1840+2105+1520 = 5,465`, not `5,540`; below, Alice has 92 and the sum is 255, not Cara / 225):
 
 ```
 | Name | Score | Grade |
@@ -204,7 +203,7 @@ Three unseen tables were also correct (fruit sales, student scores, traffic), in
 Cara has the highest Score at 85; across all 3 rows the total is 225.
 ```
 
-That is generalisation, not memorisation of the training set.
+That shows formatting generalisation (not memorisation of the training set), while also illustrating the 2.9B model's arithmetic limit.
 
 ### Loss is not a quality signal
 
@@ -247,7 +246,7 @@ a mount that answers all three is usable.
 node --experimental-strip-types scripts/health-check.ts --adapter <id> --scales 1
 
 # 4. point a capability card at it
-#    { "id": "svg", "mount": { "adapterId": "<id>", "adapterScale": 1 } }
+#    { "id": "svg", "description": "Draw vector graphics as SVG.", "mount": { "adapterId": "<id>", "adapterScale": 1 } }
 ```
 
 ## License

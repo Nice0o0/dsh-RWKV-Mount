@@ -1,6 +1,6 @@
 # Development
 
-English | [简体中文](development.zh-CN.md) | [Back to README](../README.md)
+English | [简体中文](development.zh-CN.md) | [Back to README](../README.en.md)
 
 Bundling, tests, script inventory and module layout.
 
@@ -8,7 +8,7 @@ Bundling, tests, script inventory and module layout.
 
 ```bash
 npm run build                        # bundle host + client
-npm test                             # 52 tests
+npm test                             # unit tests (109 tests)
 
 node scripts/mock-lightning.ts       # fake backend, for GPU-less self-testing
 node scripts/route-probe.ts ...      # routing accuracy probe

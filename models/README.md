@@ -84,27 +84,49 @@ state 只校验结构（层数、形状、dtype），挂到同架构的其他 2.
 
 ### 1. 启动 rwkv_lightning_cuda
 
+以 **g1m 2.9B** 为例：
+
 ```bash
 ./rwkv_lighting_cuda \
-  --model-path /path/to/rwkv7-g1l-2.9b-20261031-ctx34304.pth \
+  --model-path /path/to/rwkv7-g1m-2.9b-20261130-ctx65536.pth \
   --vocab-path ./rwkv_vocab_v20230424.txt \
   --host 127.0.0.1 --port 8010
 ```
 
 ### 2. 注册能力文件
 
+**g1m 2.9B**（与 `models/capabilities.json` 对应）：
+
 ```bash
-# adapter（按服务端路径注册）
-for pair in "neko:neko-adapter.pth" "svg:svg-adapter.pth" "tables:tables-adapter.pth"; do
+for pair in "neko-g1m:neko-adapter-g1m.pth" "svg-g1m:svg-adapter-g1m.pth"; do
   id="${pair%%:*}"; file="${pair##*:}"
   curl -X POST "http://127.0.0.1:8010/v1/adapters" \
     -H "Content-Type: application/json" \
     -d "{\"adapter_id\":\"$id\",\"path\":\"$(pwd)/models/$file\"}"
 done
+```
 
-# state（上传，拿到返回的 state_id）
+**g1m 7.2B**（与 `models/capabilities-72b.json` 对应）：
+
+```bash
+curl -X POST "http://127.0.0.1:8010/v1/adapters" \
+  -H "Content-Type: application/json" \
+  -d "{\"adapter_id\":\"neko-72b\",\"path\":\"$(pwd)/models/neko-adapter-72b.pth\"}"
+```
+
+若使用旧版 **g1l 2.9B**，从 `models/legacy-g1l/` 注册：
+
+```bash
+for pair in "neko:neko-adapter.pth" "svg:svg-adapter.pth" "tables:tables-adapter.pth"; do
+  id="${pair%%:*}"; file="${pair##*:}"
+  curl -X POST "http://127.0.0.1:8010/v1/adapters" \
+    -H "Content-Type: application/json" \
+    -d "{\"adapter_id\":\"$id\",\"path\":\"$(pwd)/models/legacy-g1l/$file\"}"
+done
+
+# 旧版 state（上传，拿到返回的 state_id）
 curl -X POST "http://127.0.0.1:8010/v1/state/upload" \
-  -F "file=@models/neko-state.pth" --output state-upload.json
+  -F "file=@models/legacy-g1l/neko-state.pth" --output state-upload.json
 # → {"state_id":"neko-state-01a22328-...", ...}
 ```
 
@@ -116,13 +138,13 @@ curl -X POST "http://127.0.0.1:8010/v1/state/upload" \
 |---|---|
 | 服务地址 | `http://127.0.0.1:8010` |
 | 上游模型 ID | `/v1/models` 返回的 id |
-| **catalogPath** | 本目录 `capabilities.json` 的绝对路径 |
+| **catalogPath** | 本目录 `capabilities.json`（2.9B）或 `capabilities-72b.json`（7.2B）的绝对路径 |
 
-保存后发一条「你好」，应该能在 **RWKV** 标签页看到路由结果。
+保存后发一条「你好」，应该能在 **RWKV Mount** 标签页看到路由结果。
 
-## 能力说明
+## 能力说明（含旧版 g1l 历史记录）
 
-### 猫娘（`neko-adapter` / `neko-state`）
+### 猫娘（现行 `neko-adapter-g1m` / `neko-adapter-72b`；旧版 g1l `legacy-g1l/neko-*`）
 
 训练数据：[NekoQA-10K](https://huggingface.co/datasets/liumindmind/NekoQA-10K)（10,066 条中文猫娘 QA，Apache-2.0）。
 
@@ -134,23 +156,21 @@ Output: 呜哇！主人回来了喵~宝宝好开心呀！(摇尾巴) 主人是�
         宝宝想你想得都快要睡不着觉了喵~ 主人身上有什么味道吗？...
 ```
 
-两个版本都能用，区别：
+> **仅适用于旧版 g1l 2.9B 的历史对比**（g1m 请直接用 adapter，见上方「g1m 重训的实测结果」）：
 
-| | 体积 | 人格 | 通用能力 |
+| g1l 2.9B 旧版 | 体积 | 人格 | 通用能力 |
 |---|---|---|---|
-| adapter | 23.7 MB | 4/4 | 有约 5 分损失 |
-| state | 10.5 MB | 4/4 | 基本无损 |
+| `legacy-g1l/neko-adapter.pth` | 23.7 MB | 4/4 | 有约 5 分损失 |
+| `legacy-g1l/neko-state.pth` | 10.5 MB | 4/4 | 基本无损 |
 
-**通用能力的数据来自[能力保留基准](../docs/capability-retention.md)**：300 题跨 6 项 benchmark，
-adapter 平均 23.3%、state 28.7%、裸基模 28.0%。
-
-adapter 掉分主要在推理（hellaswag 38%→22%）和数学（math500 26%→12%）。
-如果想保留通用能力又不放弃人格，优先用 `neko-state`。
+**g1l 通用能力的数据来自[能力保留基准](../docs/capability-retention.md)**：300 题跨 6 项 benchmark，
+adapter 平均 23.3%、state 28.7%、裸基模 28.0%。adapter 掉分主要在推理（hellaswag 38%→22%）和数学（math500 26%→12%）。
+仅在仍使用旧版 g1l 基模且更看重通用能力时，可优先用 `legacy-g1l/neko-state.pth`；在现行 g1m 上应使用 `neko-adapter-g1m.pth`。
 
 > 想同时挂两个？服务端一次只支持一个 adapter，但可以挂 state + adapter 组合。
 > 实测独立训练的 state + adapter 叠加效果反而更差（5/5 → 2/5），不建议。
 
-### SVG（`svg-adapter`）
+### SVG（现行 `svg-adapter-g1m`；旧版 `legacy-g1l/svg-adapter.pth`）
 
 训练数据：[svgrepo](https://huggingface.co/datasets/nyuuzyou/svgrepo) 的 CC0/Apache/PD/MIT 子集（67,831 条）。
 
@@ -159,14 +179,14 @@ Input:  Draw a red circle.
 Output: <svg width="800" height="800" viewBox="0 0 24 24" ...><path d="M12 2a9 9 ..."/></svg>
 ```
 
-体检 8/8（含训练集外的形状）。
+在基础形状探针上可达 8/8（含训练集外的形状）；旧版 g1l 产物在复杂提示词下输出不如 g1m 稳定。
 
 **局限**：语义理解有限。训练时见过的形状能画对，没见过的可能给出无关图标——
 这是 2.9B 的模型能力上限，不是挂载问题。
 
-### 表格（`tables-adapter`）
+### 表格（旧版 `legacy-g1l/tables-adapter.pth`）
 
-训练数据：[wikitables](https://huggingface.co/datasets/penfever/wikitables)（20,000 张维基表格）。
+训练数据：[wikitables](https://huggingface.co/datasets/penfever/wikitables)（20,000 张维基表格，仅归档在 `legacy-g1l/`，未随 g1m 重训）。
 
 ```
 Input:  Turn this into a table: a,1;b,2;c,3
@@ -176,23 +196,29 @@ Output: | a,1;b,2;c,3 | a | 1 |
         a,1;b,2;c,3 has the highest 1 at 3; across all 2 rows the total is 5.
 ```
 
-训练 loss 0.003，泛化到未见过的表格仍正确。
-
-**局限**：它按训练数据的列结构解析，输入格式不规范时会拆错列。
+训练 loss 0.003，但受原始语料清洗缺陷影响，输入格式不规范时容易拆错列。
 用标准的 TSV 或「列名 + 数据行」格式效果最好。
 
 ## 校验和
 
+与 [`SHA256SUMS`](SHA256SUMS) 一致：
+
 ```
-36fee0a0c90cfba7011277d4e17592fbd0eb1913c792df05d25085ad6d6c6de7  neko-adapter.pth
-374d70dc106e55d1084265a5ef2768d01b826e5ab00d5360b0e7bfeffc0c5310  neko-state.pth
-b40ea68782055e9975c5968bc88ab741dca76edab96152519c31f08cb6ca22cd  svg-adapter.pth
-67ec7c1158cdf5706282da7a254826ceecd6be83e956f9519bcac99b341b2653  tables-adapter.pth
+# Current: g1m 2.9B and g1m 7.2B
+ade6bac6234546b603b1e7e42e77cf2c706f3d737173f177c999dc13c5d8e60e  neko-adapter-g1m.pth
+ba7b9572e02498570b36ecc2c0e1a74a644c8f1523cda618ea51ebfe41f6ff3b  svg-adapter-g1m.pth
+0fff35c5bc8597191ff6293333e975795f77a4f2086e659b3ca2d13a281dade2  neko-adapter-72b.pth
+
+# Legacy: trained on g1l 2.9B, kept for that base only
+36fee0a0c90cfba7011277d4e17592fbd0eb1913c792df05d25085ad6d6c6de7  legacy-g1l/neko-adapter.pth
+374d70dc106e55d1084265a5ef2768d01b826e5ab00d5360b0e7bfeffc0c5310  legacy-g1l/neko-state.pth
+b40ea68782055e9975c5968bc88ab741dca76edab96152519c31f08cb6ca22cd  legacy-g1l/svg-adapter.pth
+67ec7c1158cdf5706282da7a254826ceecd6be83e956f9519bcac99b341b2653  legacy-g1l/tables-adapter.pth
 ```
 
 ## 重新训练
 
-想换成自己的基模或数据，见 [docs/training.md](../docs/training.md)：
+想换成自己的基模或数据，见 [docs/training.zh-CN.md](../docs/training.zh-CN.md)：
 
 ```bash
 # adapter
@@ -207,5 +233,5 @@ b40ea68782055e9975c5968bc88ab741dca76edab96152519c31f08cb6ca22cd  svg-adapter.pt
   --lr 0.0001 --lr-final 0.00001 --warmup-steps 10
 ```
 
-**学习率别抄错**：state 用 `1e-4`，adapter 用 `2e-5`，两者不能互换。
-更完整的参数说明见 [docs/training.md](../docs/training.md)。
+**学习率别抄错**：state 用 `1e-4`，adapter 用 `1e-5`–`2e-5`，两者不能互换。
+更完整的参数说明见 [docs/training.zh-CN.md](../docs/training.zh-CN.md)。

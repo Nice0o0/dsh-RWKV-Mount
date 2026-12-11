@@ -1,6 +1,6 @@
 # Capability cards
 
-English | [简体中文](cards.zh-CN.md) | [Back to README](../README.md)
+English | [简体中文](cards.zh-CN.md) | [Back to README](../README.en.md)
 
 The server returns ids and tensor shapes, with no semantics at all. "What is this state for" is something you write, and it is the only source of routing accuracy.
 
@@ -66,7 +66,7 @@ Two fixes:
 2. **Write `system` in the card** (current approach; no retraining, but tool guidance is lost while mounted)
 
 ```json
-{ "id": "svg", "mount": { "adapterId": "svg" }, "system": "<the exact System from training>" }
+{ "id": "svg", "description": "Draw vector graphics as SVG.", "mount": { "adapterId": "svg" }, "system": "<the exact System from training>" }
 ```
 
 ---

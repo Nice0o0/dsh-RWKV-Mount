@@ -1,6 +1,6 @@
 # Relationship to dsh-rwkv-plugin
 
-English | [简体中文](relationship.zh-CN.md) | [Back to README](../README.md)
+English | [简体中文](relationship.zh-CN.md) | [Back to README](../README.en.md)
 
 Both plugins can be installed side by side: the provider ids differ (`rwkv` vs `rwkv-mount`), so neither overrides the other.
 

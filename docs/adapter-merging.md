@@ -1,6 +1,6 @@
 # Can adapters be merged? Six attempts and what they showed
 
-English | [简体中文](adapter-merging.zh-CN.md) | [Back to README](../README.md)
+English | [简体中文](adapter-merging.zh-CN.md) | [Back to README](../README.en.md)
 
 With one base model and several capabilities, the first instinct is to combine two adapters into one. We tried six times; all six failed. This page records the method, the measurements and the reason for each, so nobody has to repeat them.
 
@@ -187,6 +187,8 @@ Behaviour was **identical to MiSS**:
 | persona only | ✅ persona | ✅ same |
 | natural drawing | ❌ narrates painting | ❌ same |
 
+All four r16 checkpoints (200/400/600/800) score 5/5 under "用 SVG 画 X" and 0/4 under "画一个X" — just like `joint2`, it never wired natural drawing intent to `<svg>` output.
+
 **A trainable A changed nothing.**
 
 ### Why
@@ -273,6 +275,8 @@ Attempts 3–6 originally measured "SVG alone" with **「画一个圆」** — a
 | NoRA r32 200/400/600/700 | 0/4 | 4/4 each | 0~1/4 |
 
 Four shapes (circle, cat, star, heart) × three phrasings; each number is the result after running every checkpoint in that group (4 joint2, 4 NoRA r16, 4 NoRA r32) — a single value means all of them agreed. A separate 5-prompt set (one English) gives joint2-200 4/5, 400/600 5/5, and NoRA r32-200 3/5, 400/600/700 4~5/5 — the difference is the fifth, English prompt.
+
+> **The bare base model's 2/4 is a token-budget artefact, not a capability limit.** It spends dozens of lines inside `<think>` and runs out of its 900-token budget before writing `<svg>`; given 1600 tokens it scores 4/5. The adapter difference is in **kind**: its very first token is `<svg>`, with no `<think>` and no preamble. Measured bare-`<svg>` start rates: `joint2-400/600`, `NoRA r16-400/600`, and `NoRA r32-400` are 5/5, `joint2-200` is 4/5, and `NoRA r32-200` is 3/5.
 
 ### Overturned: with "SVG" in the prompt, the joint adapters do draw
 
