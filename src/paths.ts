@@ -30,7 +30,7 @@ const GHOST_WORKSPACE_ROOTS = [
   '/app',
 ] as const
 
-const SPILL_SUFFIX_PATTERN = /\/(dsh-spill-[^/]+(?:\/.*)?)$/i
+const SPILL_SUFFIX_PATTERN = /[\\/](dsh-spill-[^\\/]+(?:[\\/].*)?)$/i
 
 /**
  * macOS spill-path self-healing: models trained in Linux containers often
@@ -50,15 +50,24 @@ function repairSpillPath(path: string, tempDir: string): string | undefined {
   return candidates.find(candidate => existsSync(candidate))
 }
 
+function hasPathPrefix(path: string, prefix: string): boolean {
+  const normPath = path.replace(/\\/g, '/')
+  const normPrefix = prefix.replace(/\\/g, '/').replace(/\/+$/, '')
+  return normPath.startsWith(`${normPrefix}/`)
+}
+
 function repairPath(path: string, cwd: string): string {
   if (!isAbsolute(path) || existsSync(path)) return path
   const parent = dirname(cwd)
   const candidates: string[] = []
-  if (path.startsWith(`${parent}/`) && !path.startsWith(`${cwd}/`)) candidates.push(join(cwd, path.slice(parent.length + 1)))
+  if (parent !== cwd && hasPathPrefix(path, parent) && !hasPathPrefix(path, cwd)) {
+    const rel = path.replace(/\\/g, '/').slice(parent.replace(/\\/g, '/').replace(/\/+$/, '').length + 1)
+    candidates.push(join(cwd, rel))
+  }
   for (const root of GHOST_WORKSPACE_ROOTS) {
     if (path === root) {
       candidates.push(cwd)
-    } else if (path.startsWith(`${root}/`) && cwd !== root && !cwd.startsWith(`${root}/`)) {
+    } else if (hasPathPrefix(path, root) && cwd !== root && !hasPathPrefix(cwd, root)) {
       candidates.push(join(cwd, path.slice(root.length + 1)))
     }
   }

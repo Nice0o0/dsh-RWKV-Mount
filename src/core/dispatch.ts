@@ -37,8 +37,10 @@ export interface SessionMountState {
   readonly declined?: boolean
   /** The last route failed (backend error), so it is worth retrying. */
   readonly failed?: boolean
-  /** How many messages have routed since the mount was chosen. */
+  /** How many times this session has routed. */
   readonly routes?: number
+  /** How many messages have been kept since the last route decision. */
+  readonly messagesSinceRoute?: number
 }
 
 export interface RoutePolicy {
@@ -225,12 +227,9 @@ export function dispatchRoute(input: DispatchInput): DispatchResult {
     // Nothing chosen yet (fresh session, or the mount was cleared).
     return { trigger: state.routedOn === undefined ? 'first' : 'cleared', route: true }
   }
-  if (state.cardId === undefined) {
-    // A decline is sticky unless something changed.
-    return { trigger: 'keep', route: false }
-  }
   const every = policy.refreshEvery ?? 0
-  if (every > 0 && (state.routes ?? 0) >= every) return { trigger: 'retry', route: true }
+  const sinceRoute = state.messagesSinceRoute ?? state.routes ?? 0
+  if (every > 0 && sinceRoute >= every) return { trigger: 'retry', route: true }
   if (policy.onTopicShift === true && state.routedOn !== undefined) {
     const threshold = policy.topicShiftThreshold ?? DEFAULT_ROUTE_POLICY.topicShiftThreshold!
     // Compare the new message against the capability's own topic vocabulary as
@@ -252,12 +251,17 @@ export function applyRouteResult(
   const routes = (previous.routes ?? 0) + 1
   if (decision.via === 'failed') {
     // Keep whatever is mounted and let the next message retry.
-    return { ...previous, routedOn: decision.routedOn, routes, failed: true }
+    return { ...previous, routedOn: decision.routedOn, routes, messagesSinceRoute: 0, failed: true }
   }
   if (decision.card === undefined) {
-    return { routedOn: decision.routedOn, declined: true, routes }
+    return { routedOn: decision.routedOn, declined: true, routes, messagesSinceRoute: 0 }
   }
-  return { cardId: decision.card.id, routedOn: decision.routedOn, routes }
+  return { cardId: decision.card.id, routedOn: decision.routedOn, routes, messagesSinceRoute: 0 }
+}
+
+/** Records a message that kept the existing mount (or sticky decline) without re-routing. */
+export function recordKeptMessage(previous: SessionMountState): SessionMountState {
+  return { ...previous, messagesSinceRoute: (previous.messagesSinceRoute ?? 0) + 1 }
 }
 
 /** The state after an explicit clear, so the next message routes again. */

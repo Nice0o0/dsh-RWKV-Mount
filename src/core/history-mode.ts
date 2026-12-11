@@ -6,7 +6,6 @@ import {
   DEFAULT_ACTIVE_WORKLIST_BUDGET_TOKENS,
   DEFAULT_AUTOFOLD_BACKBONE_MAX_TOKENS,
   DEFAULT_AUTOFOLD_HARD_SLACK_TOKENS,
-  DEFAULT_AUTOFOLD_KEEP_RECENT_PAIRS,
   DEFAULT_AUTOFOLD_KEEP_RECENT_PAIRS as AUTOFOLD_PAIRS,
   DEFAULT_BACKBONE_MAX_TOKENS,
   DEFAULT_KEEP_RECENT_PAIRS,
@@ -70,16 +69,20 @@ export function buildExcludedTools(options: {
   readonly excludeTools?: readonly string[]
   readonly editMode?: string
   readonly worklist?: WorklistOptions
+  readonly availableTools?: readonly string[]
 }): string[] {
   return [
     ...(options.excludeTools ?? []),
-    ...excludedToolsForEditMode(options.editMode),
+    ...excludedToolsForEditMode(options.editMode, options.availableTools),
     ...(options.worklist === undefined || options.worklist.passive === true ? [TODO_PLAN_TOOL, TODO_UPDATE_TOOL] : []),
   ]
 }
 
-function excludedToolsForEditMode(editMode: string | undefined): string[] {
-  // line-edit replaces the literal `edit` with `edit_lines`; the catalog hides
-  // `edit` so RWKV is never offered both.
-  return editMode === 'line-edit' ? ['edit'] : []
+function excludedToolsForEditMode(editMode: string | undefined, availableTools?: readonly string[]): string[] {
+  // line-edit replaces the literal `edit` with `edit_lines`; only hide `edit`
+  // when `edit_lines` is actually registered, so selecting `line-edit` without
+  // an `edit_lines` tool plugin does not strip all file editing.
+  if (editMode !== 'line-edit') return []
+  if (availableTools !== undefined && !availableTools.includes('edit_lines')) return []
+  return ['edit']
 }

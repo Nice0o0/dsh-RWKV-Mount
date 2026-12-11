@@ -36,10 +36,22 @@ export const RELAY_CARD_FILE = 'rwkv-relay.jsonl'
 
 const SESSION_ID = /^[\w.-]+$/
 const SESSION_FILE = /^[\w.-]+\.jsonl$/
-const validSession = (session: string) => SESSION_ID.test(session) && !session.includes('..')
+const validSession = (session: string) => SESSION_ID.test(session) && session !== '.' && !session.includes('..')
 
-/** Session id -> its DSH session directory; found once by scanning the workspace directories. */
+const MAX_CACHE_ENTRIES = 512
+
+/** `${root}\0${session}` -> its DSH session directory; bounded so long-lived daemons stay flat. */
 const sessionDirs = new Map<string, string>()
+
+function cacheSessionDir(root: string, session: string, dir: string): void {
+  const key = `${root}\0${session}`
+  sessionDirs.delete(key)
+  sessionDirs.set(key, dir)
+  if (sessionDirs.size > MAX_CACHE_ENTRIES) {
+    const oldest = sessionDirs.keys().next().value
+    if (oldest !== undefined) sessionDirs.delete(oldest)
+  }
+}
 
 /** Pending appends per trace file, so records keep their order. */
 const traceWrites = new Map<string, Promise<void>>()
@@ -47,7 +59,8 @@ const traceWrites = new Map<string, Promise<void>>()
 const traceStarted = new Set<string>()
 
 function findSessionDir(root: string, session: string): string | undefined {
-  const cached = sessionDirs.get(session)
+  const key = `${root}\0${session}`
+  const cached = sessionDirs.get(key)
   if (cached !== undefined && existsSync(cached)) return cached
   let workspaces: string[]
   try {
@@ -58,7 +71,7 @@ function findSessionDir(root: string, session: string): string | undefined {
   for (const workspace of workspaces) {
     const dir = join(root, workspace, session)
     if (existsSync(dir)) {
-      sessionDirs.set(session, dir)
+      cacheSessionDir(root, session, dir)
       return dir
     }
   }
@@ -115,7 +128,9 @@ export class TraceLocation {
     if (this.customDir !== undefined) {
       try {
         for (const name of readdirSync(this.customDir)) {
-          if (SESSION_FILE.test(name)) found.push({ session: basename(name, '.jsonl'), path: join(this.customDir, name) })
+          if (SESSION_FILE.test(name) && !name.endsWith('.relay.jsonl')) {
+            found.push({ session: basename(name, '.jsonl'), path: join(this.customDir, name) })
+          }
         }
       } catch {
         // No directory yet.
@@ -138,7 +153,7 @@ export class TraceLocation {
       for (const session of sessions) {
         const path = join(this.sessionsRoot, workspace, session, SESSION_TRACE_FILE)
         if (existsSync(path)) {
-          sessionDirs.set(session, join(this.sessionsRoot, workspace, session))
+          cacheSessionDir(this.sessionsRoot, session, join(this.sessionsRoot, workspace, session))
           found.push({ session, path })
         }
       }
@@ -239,13 +254,24 @@ export function appendSessionTrace(
   if (traceFile === undefined) return
   const traceDir = dirname(traceFile)
   let records: readonly unknown[] = [record]
-  if (!traceStarted.has(traceFile)) {
+  const firstWrite = !traceStarted.has(traceFile)
+  if (firstWrite) {
     traceStarted.add(traceFile)
+    if (traceStarted.size > MAX_CACHE_ENTRIES) {
+      const oldest = traceStarted.values().next().value
+      if (oldest !== undefined) traceStarted.delete(oldest)
+    }
     if (!existsSync(traceFile)) records = memory.get(memoryKey) ?? [record]
   }
   const line = records.map(item => `${JSON.stringify(item)}\n`).join('')
   const previous = traceWrites.get(traceFile) ?? Promise.resolve()
-  const next = previous.then(() => mkdir(traceDir, { recursive: true })).then(() => appendFile(traceFile, line)).catch(() => {})
+  const next = previous
+    .then(() => mkdir(traceDir, { recursive: true }))
+    .then(() => appendFile(traceFile, line))
+    .catch(() => {
+      // Allow a later turn to retry flushing the full in-memory buffer if this write failed.
+      if (firstWrite) traceStarted.delete(traceFile)
+    })
   traceWrites.set(traceFile, next)
   void next.then(() => { if (traceWrites.get(traceFile) === next) traceWrites.delete(traceFile) })
 }
@@ -264,7 +290,9 @@ export async function flushAndEvictSessionTrace(sessionId: string, memory: Memor
       traceStarted.delete(file)
     }
   }
-  sessionDirs.delete(sessionId)
+  for (const key of [...sessionDirs.keys()]) {
+    if (key.endsWith(`\0${sessionId}`)) sessionDirs.delete(key)
+  }
   memory.delete(sessionId)
 }
 

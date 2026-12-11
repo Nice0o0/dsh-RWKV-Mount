@@ -43,7 +43,7 @@ export interface AdapterEntry {
 function authHeaders(password: string | undefined, extra: Readonly<Record<string, string>> | undefined): Record<string, string> {
   return {
     accept: 'application/json',
-    ...password === undefined ? {} : { authorization: `Bearer ${password}` },
+    ...password ? { authorization: `Bearer ${password}` } : {},
     ...extra,
   }
 }
@@ -55,8 +55,11 @@ async function readJson(response: Response, what: string, password: string | und
   if (!response.ok) {
     let body = ''
     try {
-      // Redact the password if the server echoed it back in an error.
-      body = (await response.text()).slice(0, 300).split(password ?? '\u0000').join('[REDACTED]')
+      // Redact the password before truncating so a secret straddling the slice
+      // boundary cannot leak unredacted.
+      const raw = await response.text()
+      const redacted = password ? raw.split(password).join('[REDACTED]') : raw
+      body = redacted.slice(0, 300)
     } catch {
       // The status alone still identifies the failure.
     }
@@ -123,7 +126,18 @@ export class InventoryCache {
   }
 
   private async fetchInventory(): Promise<ServerInventory> {
-    const [states, adapters] = await Promise.all([listStates(this.options), listAdapters(this.options)])
+    const [statesResult, adaptersResult] = await Promise.allSettled([
+      listStates(this.options),
+      listAdapters(this.options),
+    ])
+    const isUnsupported = (reason: unknown) => reason instanceof BackendError && reason.code.endsWith('_UNSUPPORTED')
+    if (statesResult.status === 'rejected' && adaptersResult.status === 'rejected') {
+      throw statesResult.reason
+    }
+    if (statesResult.status === 'rejected' && !isUnsupported(statesResult.reason)) throw statesResult.reason
+    if (adaptersResult.status === 'rejected' && !isUnsupported(adaptersResult.reason)) throw adaptersResult.reason
+    const states = statesResult.status === 'fulfilled' ? statesResult.value : []
+    const adapters = adaptersResult.status === 'fulfilled' ? adaptersResult.value : []
     const inventory: ServerInventory = {
       stateIds: [...new Set(states.map(entry => entry.state_id))],
       adapterIds: [...new Set(adapters.map(entry => entry.id))],

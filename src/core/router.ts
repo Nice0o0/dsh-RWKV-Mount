@@ -228,8 +228,8 @@ function pickId(args: Record<string, unknown>): string {
  */
 function recoverMountCall(output: string): { id: string; reason: string } {
   const start = output.indexOf('<tool_call>')
-  const end = output.indexOf('</tool_call>')
   if (start < 0) return { id: '', reason: '' }
+  const end = output.indexOf('</tool_call>', start + '<tool_call>'.length)
   const payload = output.slice(start + '<tool_call>'.length, end < 0 ? undefined : end).trim()
   try {
     const parsed: unknown = JSON.parse(payload)

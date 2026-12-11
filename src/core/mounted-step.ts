@@ -15,9 +15,9 @@
 // Pure module: no DSH runtime, so the whole flow is testable against a mock
 // backend.
 
-import { decideStep, type GenerationTrace, type HarnessConfig, type StepHooks, type StepResult } from './agent.ts'
+import { decideStep, type GenerationTrace, type HarnessConfig, type StepHooks, type StepInput, type StepResult } from './agent.ts'
 import { resolveCatalog, type CapabilityCard, type ResolvedCard, type ServerInventory } from './cards.ts'
-import { applyRouteResult, DEFAULT_ROUTE_POLICY, dispatchRoute, type RoutePolicy, type SessionMountState } from './dispatch.ts'
+import { applyRouteResult, DEFAULT_ROUTE_POLICY, dispatchRoute, recordKeptMessage, type RoutePolicy, type SessionMountState } from './dispatch.ts'
 import type { DirectiveMount } from './directives.ts'
 import { routeOrDecline, type RouteDecision } from './router.ts'
 import type { Generator, Mount } from '../backend/generator.ts'
@@ -60,6 +60,10 @@ export interface MountedStepInput {
   readonly systemHead?: string
   /** Called with the trace of each routing generation. */
   readonly onRouteTrace?: (trace: GenerationTrace) => void
+  /** Called once the mount is chosen and before the task generation starts. */
+  readonly onMountDecided?: (mount: MountTrace) => void
+  /** Relay-card store hooks when `historyMode: 'relay'` is enabled. */
+  readonly relay?: StepInput['relay']
   /**
    * A directive parsed out of the user's message (`@mount:`, `@state:`, …).
    * When present it replaces the router for this request; the session mount is
@@ -126,19 +130,24 @@ export async function mountedStep(input: MountedStepInput): Promise<MountedStepR
   const directiveCard = explicit?.cardId === undefined
     ? undefined
     : input.cards.find(card => card.id.toLowerCase() === explicit.cardId!.toLowerCase())
+  const forcedStateId = explicit?.stateId !== undefined
+    ? (explicit.stateId === '' ? undefined : explicit.stateId)
+    : directiveCard?.mount.stateId
+  const forcedAdapterId = explicit?.adapterId !== undefined
+    ? (explicit.adapterId === '' ? undefined : explicit.adapterId)
+    : directiveCard?.mount.adapterId
+  const forcedAdapterScale = forcedAdapterId === undefined
+    ? undefined
+    : (explicit?.adapterScale ?? directiveCard?.mount.adapterScale)
   const forced: Mount | undefined = explicit === undefined || (explicit.none !== true && directiveCard === undefined
     && explicit.stateId === undefined && explicit.adapterId === undefined && explicit.adapterScale === undefined)
     ? undefined
     : explicit.none
       ? {}
       : {
-        ...directiveCard?.mount.stateId !== undefined ? { stateId: directiveCard.mount.stateId } : {},
-        ...directiveCard?.mount.adapterId !== undefined ? { adapterId: directiveCard.mount.adapterId } : {},
-        ...directiveCard?.mount.adapterScale !== undefined ? { adapterScale: directiveCard.mount.adapterScale } : {},
-        // A directive's own ids win over the card's, so `@mount:x @adapter:y` mixes both.
-        ...explicit.stateId !== undefined && explicit.stateId !== '' ? { stateId: explicit.stateId } : {},
-        ...explicit.adapterId !== undefined && explicit.adapterId !== '' ? { adapterId: explicit.adapterId } : {},
-        ...explicit.adapterScale === undefined ? {} : { adapterScale: explicit.adapterScale },
+        ...forcedStateId === undefined ? {} : { stateId: forcedStateId },
+        ...forcedAdapterId === undefined ? {} : { adapterId: forcedAdapterId },
+        ...forcedAdapterScale === undefined ? {} : { adapterScale: forcedAdapterScale },
       }
 
   const dispatch = forced !== undefined
@@ -162,10 +171,12 @@ export async function mountedStep(input: MountedStepInput): Promise<MountedStepR
       // The routing generation may itself be mounted (`routerStateId` /
       // `routerAdapterId`): a bare base model is the least format-stable
       // configuration, so a checkpoint that reliably emits tool calls makes a
-      // better router. Empty means route on the base model.
-      generator: input.routerMount === undefined || isEmptyMount(input.routerMount)
-        ? input.generator
-        : withMount(input.generator, input.routerMount),
+      // better router. Empty explicitly forces `{}` so a model's fallback
+      // stateId/adapterId never leaks into routing.
+      generator: withMount(
+        input.generator,
+        input.routerMount === undefined || isEmptyMount(input.routerMount) ? {} : input.routerMount,
+      ),
       // Routing is a single decision; thinking only burns tokens here and the
       // bare base model reasons least reliably. The rest of the harness
       // (repairs, gates, re-asks) still applies.
@@ -177,10 +188,14 @@ export async function mountedStep(input: MountedStepInput): Promise<MountedStepR
     })
   }
 
-  // The session keeps what the router decided; `keep` falls through unchanged.
-  const sessionState = decision === undefined
-    ? input.sessionState
-    : applyRouteResult(input.sessionState, { card: decision.card, via: decision.via, routedOn: input.task })
+  // The session keeps what the router decided; `keep` bumps messagesSinceRoute
+  // so `refreshEvery` actually counts kept turns, while one-shot directives
+  // leave the session state untouched.
+  const sessionState = decision !== undefined
+    ? applyRouteResult(input.sessionState, { card: decision.card, via: decision.via, routedOn: input.task })
+    : forced !== undefined
+      ? input.sessionState
+      : recordKeptMessage(input.sessionState)
 
   // On `keep` the previously mounted card still applies; on a route the fresh
   // decision wins, including an explicit decline. A directive bypasses both.
@@ -202,11 +217,11 @@ export async function mountedStep(input: MountedStepInput): Promise<MountedStepR
     completionTokens: decision?.completionTokens ?? 0,
   }
 
-  // A mount replaces both halves of the client's configured default, so a card
-  // that names only a state runs with no adapter. That is the point: the card
-  // is the single statement of what this request is mounted with, and the trace
-  // can name exactly what was asked for.
-  const generator = isEmptyMount(mount) ? input.generator : withMount(input.generator, mount)
+  // Always wrap with `withMount(…, mount)` — including `{}` — so a bare-base
+  // decision (`no_tool`, `@unmount`, filler) explicitly overrides any fallback
+  // `stateId` / `adapterId` configured on the model.
+  input.onMountDecided?.(mountTrace)
+  const generator = withMount(input.generator, mount)
 
   const step = await decideStep({
     history: input.history,
@@ -214,6 +229,7 @@ export async function mountedStep(input: MountedStepInput): Promise<MountedStepR
     config: input.config,
     generator,
     ...input.hooks === undefined ? {} : { hooks: input.hooks },
+    ...input.relay === undefined ? {} : { relay: input.relay },
     ...input.signal === undefined ? {} : { signal: input.signal },
     ...input.sessionId === undefined ? {} : { sessionId: input.sessionId },
     ...input.cwd === undefined ? {} : { cwd: input.cwd },

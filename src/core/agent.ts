@@ -252,6 +252,9 @@ export async function bareStep(input: BareStepInput): Promise<StepResult> {
     historyEmptyThink: config.historyEmptyThink,
   })
   const stops = [...DECISION_STOPS]
+  const hasOpenThink = config.thinking === 'full'
+  const splitter = hasOpenThink && input.hooks?.reasoning ? new ThinkSplitter(input.hooks.reasoning) : undefined
+  const onDelta = splitter ? (text: string) => splitter.feed(text) : undefined
   const result = await input.generator.generate({
     prompt,
     maxTokens: config.answerMaxTokens,
@@ -259,7 +262,8 @@ export async function bareStep(input: BareStepInput): Promise<StepResult> {
     sampling: config.sampling,
     ...input.signal === undefined ? {} : { signal: input.signal },
     ...input.sessionId === undefined ? {} : { sessionId: input.sessionId },
-  })
+  }, onDelta)
+  if (result.finish === 'cancelled') throw new DOMException('aborted', 'AbortError')
   input.hooks?.trace?.({
     stage: 'answer',
     prompt,
@@ -332,6 +336,7 @@ export async function decideStep(input: StepInput): Promise<StepResult> {
     const onDelta = splitter ? (text: string) => splitter.feed(text) : undefined
     let result = await input.generator.generate(request, onDelta)
     generations++
+    if (result.finish === 'cancelled') throw new DOMException('aborted', 'AbortError')
     let text = result.text
     let spent = result.completionTokens ?? countTokens(text)
     promptTokens += result.promptTokens ?? countTokens(prompt)
@@ -348,6 +353,7 @@ export async function decideStep(input: StepInput): Promise<StepResult> {
       }
       const next = await input.generator.generate({ ...request, prompt: prompt + text, maxTokens: remaining }, onDelta)
       generations++
+      if (next.finish === 'cancelled') throw new DOMException('aborted', 'AbortError')
       text += next.text
       spent += next.completionTokens ?? countTokens(next.text)
       result = { ...next, text }
@@ -358,6 +364,7 @@ export async function decideStep(input: StepInput): Promise<StepResult> {
       onDelta?.('\n</think>\n')
       const next = await input.generator.generate({ ...request, prompt: prompt + closed, maxTokens: THINK_CLOSE_TOKENS }, onDelta)
       generations++
+      if (next.finish === 'cancelled') throw new DOMException('aborted', 'AbortError')
       text = closed + next.text
       spent += next.completionTokens ?? countTokens(next.text)
       result = { ...next, text }
@@ -366,6 +373,7 @@ export async function decideStep(input: StepInput): Promise<StepResult> {
     if (stage === 'card' && config.guards && result.finish === 'length' && (!opening || !thinkOpen(opening + text))) {
       const next = await input.generator.generate({ ...request, prompt: prompt + text, maxTokens: CARD_FINISH_TOKENS }, onDelta)
       generations++
+      if (next.finish === 'cancelled') throw new DOMException('aborted', 'AbortError')
       text += next.text
       spent += next.completionTokens ?? countTokens(next.text)
       result = { ...next, text }

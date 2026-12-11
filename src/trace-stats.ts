@@ -25,6 +25,10 @@ export interface TraceRecord {
   readonly totalTokens?: number
   /** Step records: wall-clock time for this request, in milliseconds. */
   readonly durationMs?: number
+  /** Mount records carry the resolved mount object; step records carry the card id string. */
+  readonly mount?: unknown
+  /** Error text for failed catalog or generation records. */
+  readonly error?: string
   /** Card records only: the history range this handoff card replaced. */
   readonly relay?: { readonly from: number; readonly to: number; readonly turn: number; readonly fallback: boolean; readonly card: string }
   /** Decision records in worklist mode: token budget state and active checkpoint index. */
@@ -32,7 +36,8 @@ export interface TraceRecord {
 }
 
 const isGeneration = (record: TraceRecord) => record.stage === 'decision' || record.stage === 'answer'
-const isAgent = (record: TraceRecord) => record.purpose === undefined
+const isAgent = (record: TraceRecord) =>
+  record.purpose === undefined || record.purpose === '' || record.purpose === 'chat' || record.purpose === 'agent'
 
 /** Clean = the model's output was used as written: no repair, no re-ask, no gate. */
 export function cleanGeneration(record: TraceRecord): boolean {

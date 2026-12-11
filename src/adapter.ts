@@ -6,7 +6,7 @@
 // session and re-sends the whole message list on every request; this process
 // only remembers what it routed so it does not pay for a route on every step.
 
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import {
@@ -36,14 +36,16 @@ import { directiveMount, parseDirectives } from './core/directives.ts'
 import type { EditMode } from './core/defaults.ts'
 import { dshSystemSections } from './core/dsh-prompt.ts'
 import { InventoryCache } from './core/inventory.ts'
-import { mountedStep, type MountTrace } from './core/mounted-step.ts'
+import { mountedStep, withMount, type MountTrace } from './core/mounted-step.ts'
 import { currentDateLine } from './core/prompt.ts'
 import type { RelayOptions } from './core/relay.ts'
+import { TODO_PLAN_TOOL } from './core/todo-state.ts'
 import { buildCatalog, type ToolMode, type ToolNames } from './core/tools.ts'
 import type { WorklistOptions } from './core/worklist.ts'
 import { buildExcludedTools } from './core/history-mode.ts'
 import { historyFromMessages, systemText } from './history.ts'
 import { repairToolPaths, runtimeCwd } from './paths.ts'
+import { RelayCardStore } from './relay-store.ts'
 import { appendSessionTrace, TraceLocation, type TraceRecord } from './traces.ts'
 
 /** Route model id that resolves to the first configured model. */
@@ -115,13 +117,25 @@ export interface CapabilitySummary {
   readonly error?: string
 }
 
+const MAX_CACHED_ENTRIES = 256
+
+function setBounded<K, V>(map: Map<K, V>, key: K, value: V): void {
+  map.delete(key)
+  map.set(key, value)
+  if (map.size > MAX_CACHED_ENTRIES) {
+    const oldest = map.keys().next().value
+    if (oldest !== undefined) map.delete(oldest)
+  }
+}
+
 export class RwkvMountAdapter extends LlmAdapter {
   private readonly current: () => AdapterSettings
   private readonly clients = new Map<string, Generator>()
   private readonly inventories = new Map<string, InventoryCache>()
   /** Session id -> mount choice, so a follow-up message reuses it. */
   private readonly sessions = new Map<string, SessionMountState>()
-  private catalogCache?: { readonly path: string; readonly cards: readonly CapabilityCard[]; readonly error?: string }
+  private readonly relayStore = new RelayCardStore()
+  private catalogCache?: { readonly path: string; readonly mtimeMs: number; readonly cards: readonly CapabilityCard[]; readonly error?: string }
 
   constructor(settings: () => AdapterSettings) {
     super()
@@ -180,44 +194,47 @@ export class RwkvMountAdapter extends LlmAdapter {
       ...config.headers ? { headers: config.headers } : {},
       loopGuard: this.settings.loopGuard,
     })
-    this.clients.set(key, client)
+    setBounded(this.clients, key, client)
     return client
   }
 
-  /** The deployment's inventory, cached per base URL. */
+  /** The deployment's inventory, cached per base URL + auth credentials. */
   inventoryFor(deployment: { readonly baseURL: string; readonly apiKey?: string; readonly headers?: Record<string, string> }): InventoryCache {
-    const key = deployment.baseURL
+    const key = JSON.stringify([deployment.baseURL, deployment.apiKey ?? '', deployment.headers ?? null])
     let cache = this.inventories.get(key)
     if (cache === undefined) {
       cache = new InventoryCache({
         baseURL: deployment.baseURL,
-        ...deployment.apiKey === undefined ? {} : { password: deployment.apiKey },
+        ...deployment.apiKey ? { password: deployment.apiKey } : {},
         ...deployment.headers === undefined ? {} : { headers: deployment.headers },
       })
-      this.inventories.set(key, cache)
+      setBounded(this.inventories, key, cache)
     }
     return cache
   }
 
   /**
-   * The catalog file, re-read when the path changes. A malformed catalog is
-   * reported, not thrown: DSH must still be able to list the provider so the
-   * settings page can show what is wrong.
+   * The catalog file, re-read when the path or file mtime changes (and retried
+   * after errors so fixing a broken JSON file takes effect without a restart).
+   * A malformed catalog is reported, not thrown: DSH must still be able to list
+   * the provider so the settings page can show what is wrong.
    */
   private catalog(): { readonly cards: readonly CapabilityCard[]; readonly error?: string } {
     const path = this.settings.catalogPath.trim()
     if (path === '') return { cards: [] }
-    if (this.catalogCache?.path === path) return this.catalogCache
     try {
+      const mtimeMs = statSync(path).mtimeMs
+      if (this.catalogCache?.path === path && this.catalogCache.error === undefined && this.catalogCache.mtimeMs === mtimeMs) {
+        return this.catalogCache
+      }
       const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'))
       const cards = parseCardFile(parsed)
-      this.catalogCache = { path, cards }
+      this.catalogCache = { path, mtimeMs, cards }
       return this.catalogCache
     } catch (error) {
       const message = error instanceof CardError ? error.message : error instanceof Error ? error.message : String(error)
       this.settings.log?.(`catalog ${path}: ${message}`)
-      this.catalogCache = { path, cards: [], error: message }
-      return this.catalogCache
+      return { cards: [], error: message }
     }
   }
 
@@ -225,16 +242,25 @@ export class RwkvMountAdapter extends LlmAdapter {
   async capabilitySummary(): Promise<CapabilitySummary> {
     const path = this.settings.catalogPath.trim()
     const { cards, error } = this.catalog()
-    if (path === '' || error !== undefined) return { path, cards: [], ...error === undefined ? {} : { error } }
     const model = this.settings.models[0]
-    if (model === undefined) return { path, cards: cards.map(card => ({ id: card.id, name: card.name, ready: false, reason: 'no model configured' })) }
     let inventory: ServerInventory = { stateIds: [], adapterIds: [] }
     let inventoryError: string | undefined
-    try {
-      inventory = await this.inventoryFor(model).load()
-    } catch (cause) {
-      inventoryError = cause instanceof Error ? cause.message : String(cause)
+    if (model !== undefined) {
+      try {
+        inventory = await this.inventoryFor(model).load()
+      } catch (cause) {
+        inventoryError = cause instanceof Error ? cause.message : String(cause)
+      }
     }
+    if (path === '' || error !== undefined) {
+      return {
+        path,
+        cards: [],
+        ...model === undefined ? {} : { stateIds: inventory.stateIds, adapterIds: inventory.adapterIds },
+        ...error !== undefined ? { error } : inventoryError === undefined ? {} : { error: `server inventory: ${inventoryError}` },
+      }
+    }
+    if (model === undefined) return { path, cards: cards.map(card => ({ id: card.id, name: card.name, ready: false, reason: 'no model configured' })) }
     const resolved = resolveCatalog(cards, inventory)
     const blocked = unavailableCards(resolved)
     return {
@@ -263,6 +289,15 @@ export class RwkvMountAdapter extends LlmAdapter {
     if (options.stop !== undefined && options.stop.length > 0) {
       throw new LlmError('rwkv-mount: custom stop sequences are not supported; the harness owns the RWKV stops', 'UNSUPPORTED_OPTION')
     }
+    const availableToolNames = (options.tools ?? []).map(tool => tool.name)
+    // Active worklist mode asks the model to call `todo_plan`; if that tool is
+    // not registered in this DSH profile, downgrade to passive folding so the
+    // model is never nudged toward a nonexistent tool.
+    const effectiveWorklist = this.settings.worklist === undefined
+      ? undefined
+      : this.settings.worklist.passive !== true && !availableToolNames.includes(TODO_PLAN_TOOL)
+        ? { ...this.settings.worklist, passive: true, systemGuidance: false }
+        : this.settings.worklist
     const harness: HarnessConfig = {
       ...this.settings.harness,
       ...config.thinking ? { thinking: config.thinking } : {},
@@ -274,13 +309,14 @@ export class RwkvMountAdapter extends LlmAdapter {
       },
       ...this.settings.currentDate ? { dateLine: currentDateLine(Date.now(), this.settings.timeZone) } : {},
       ...this.settings.relay === undefined ? {} : { relay: this.settings.relay },
-      ...this.settings.worklist === undefined ? {} : { worklist: this.settings.worklist },
+      ...effectiveWorklist === undefined ? {} : { worklist: effectiveWorklist },
     }
     const names = this.settings.toolNames
     const exclude = buildExcludedTools({
       excludeTools: this.settings.excludeTools,
       editMode: this.settings.editMode,
-      worklist: this.settings.worklist,
+      worklist: effectiveWorklist,
+      availableTools: availableToolNames,
     })
     const catalog = buildCatalog(options.tools ?? [], { mode: this.settings.toolMode, names, exclude })
     const history = historyFromMessages(options.messages, catalog, {
@@ -289,11 +325,17 @@ export class RwkvMountAdapter extends LlmAdapter {
       dropTimeContext: this.settings.currentDate === true,
     })
     const systemHead = names === 'dsh' ? dshSystemSections(options.system ?? systemText(options.messages)) : undefined
-    // Directives are stripped before anything else looks at the message, so they
-    // never reach the model and never influence the answer. The stripped text is
-    // what the router reads and what the task runs on.
-    const parsed = parseDirectives(lastUserText(options.messages))
+    // Directives are stripped from the last actual user message (skipping DSH
+    // runtime-context, time-context, and notice notes) before anything else
+    // runs — both from the router task and from the history sent to the model.
+    const lastUserIndex = lastUserHistoryIndex(history)
+    const rawUserText = lastUserIndex >= 0 ? (history[lastUserIndex] as { readonly text: string }).text : ''
+    const parsed = parseDirectives(userWords(rawUserText))
     const task = parsed.text
+    if (lastUserIndex >= 0 && (parsed.directives.length > 0 || parsed.warnings.length > 0)) {
+      const stripped = parseDirectives(rawUserText).text
+      history[lastUserIndex] = { kind: 'user', text: stripped === '' ? task : stripped }
+    }
     const messageDirective = directiveMount(parsed.directives)
     // Settings can pin a fixed mount for every request; a message directive
     // overrides it for one message.
@@ -331,10 +373,17 @@ export class RwkvMountAdapter extends LlmAdapter {
     }
     const writeTrace = (trace: GenerationTrace) => {
       writeLine({ ...trace })
-      // Routing generations are labelled so the RWKV tab can separate them
-      // from task generations.
-      if (trace.action === 'router') writeLine({ ...trace, stage: 'route' })
     }
+    const relayHooks = harness.relay !== undefined && sessionId !== undefined && location !== undefined
+      ? {
+        cards: this.relayStore.load(location, sessionId),
+        save: (card: Parameters<RelayCardStore['append']>[2]) => this.relayStore.append(location, sessionId, card),
+      }
+      : undefined
+    const cancelController = new AbortController()
+    const requestSignal = options.signal === undefined
+      ? cancelController.signal
+      : AbortSignal.any([options.signal, cancelController.signal])
 
     let settled = false
     const work = (async () => {
@@ -363,8 +412,8 @@ export class RwkvMountAdapter extends LlmAdapter {
           system: options.system ?? systemText(options.messages),
           history,
           config: harness,
-          generator: this.client(config),
-          ...options.signal === undefined ? {} : { signal: options.signal },
+          generator: withMount(this.client(config), {}),
+          signal: requestSignal,
           ...sessionId === undefined ? {} : { sessionId },
           hooks: {
             ...harness.thinking === 'full' ? { reasoning: reasoningDelta } : {},
@@ -372,9 +421,9 @@ export class RwkvMountAdapter extends LlmAdapter {
           },
         })
       }
-      // No catalog means no routing: run on the model config's mount, which is
-      // also what the base plugin would do.
-      if (cards.length === 0) {
+      // No catalog AND no fixed mount / message directive means no routing: run
+      // on the model config's mount, which is also what the base plugin does.
+      if (cards.length === 0 && effectiveDirective === undefined) {
         writeLine({ stage: 'step', decision: 'no-catalog', mount: 'configured default' })
         return decideStep({
           history,
@@ -382,9 +431,10 @@ export class RwkvMountAdapter extends LlmAdapter {
           config: harness,
           generator: this.client(config),
           ...systemHead === undefined ? {} : { systemHead },
-          ...options.signal === undefined ? {} : { signal: options.signal },
+          signal: requestSignal,
           ...sessionId === undefined ? {} : { sessionId },
           ...cwd === undefined ? {} : { cwd },
+          ...relayHooks === undefined ? {} : { relay: relayHooks },
           hooks: {
             ...harness.thinking === 'full' ? { reasoning: reasoningDelta } : {},
             attempt: label => {
@@ -395,16 +445,18 @@ export class RwkvMountAdapter extends LlmAdapter {
         })
       }
 
-      const inventory = await this.inventoryFor(config).load().catch(cause => {
-        const message = cause instanceof Error ? cause.message : String(cause)
-        this.settings.log?.(`inventory unavailable, routing on the catalog as written: ${message}`)
-        // Fall back to trusting the catalog: a broken list call should not
-        // silently disable every capability.
-        return {
-          stateIds: cards.flatMap(card => card.mount.stateId === undefined ? [] : [card.mount.stateId]),
-          adapterIds: cards.flatMap(card => card.mount.adapterId === undefined ? [] : [card.mount.adapterId]),
-        } satisfies ServerInventory
-      })
+      const inventory: ServerInventory = cards.length === 0
+        ? { stateIds: [], adapterIds: [] }
+        : await this.inventoryFor(config).load().catch(cause => {
+          const message = cause instanceof Error ? cause.message : String(cause)
+          this.settings.log?.(`inventory unavailable, routing on the catalog as written: ${message}`)
+          // Fall back to trusting the catalog: a broken list call should not
+          // silently disable every capability.
+          return {
+            stateIds: cards.flatMap(card => card.mount.stateId === undefined ? [] : [card.mount.stateId]),
+            adapterIds: cards.flatMap(card => card.mount.adapterId === undefined ? [] : [card.mount.adapterId]),
+          } satisfies ServerInventory
+        })
       const policy: RoutePolicy = {
         always: this.settings.route.everyMessage,
         onTopicShift: this.settings.route.onTopicShift,
@@ -424,13 +476,17 @@ export class RwkvMountAdapter extends LlmAdapter {
         policy,
         ...sessionId === undefined ? {} : { sessionId },
         ...cwd === undefined ? {} : { cwd },
-        ...options.signal === undefined ? {} : { signal: options.signal },
+        signal: requestSignal,
         ...systemHead === undefined ? {} : { systemHead },
+        ...relayHooks === undefined ? {} : { relay: relayHooks },
         // A message directive wins over the settings-level fixed mount; both win
         // over the router. The fixed mount is the "just always use this" switch,
         // the directive is the per-message override.
         ...effectiveDirective === undefined ? {} : { directive: effectiveDirective },
         ...this.settings.routerMount === undefined ? {} : { routerMount: this.settings.routerMount },
+        onMountDecided: decided => {
+          mount = decided
+        },
         onRouteTrace: trace => writeLine({ ...trace, stage: 'route' }),
         hooks: {
           ...harness.thinking === 'full' ? { reasoning: reasoningDelta } : {},
@@ -441,7 +497,7 @@ export class RwkvMountAdapter extends LlmAdapter {
         },
       })
       mount = result.mount
-      if (sessionId !== undefined) this.sessions.set(sessionId, result.sessionState)
+      if (sessionId !== undefined) setBounded(this.sessions, sessionId, result.sessionState)
       writeLine({ stage: 'mount', mount: result.mount })
       if (result.mount.cardId !== '' && result.mount.stateId === undefined && result.mount.adapterId === undefined) {
         this.settings.log?.(`card ${result.mount.cardId} resolved to an empty mount`)
@@ -453,15 +509,19 @@ export class RwkvMountAdapter extends LlmAdapter {
     })
     work.catch(() => {})
 
-    while (!settled || queue.length > 0) {
-      if (queue.length === 0) {
-        await new Promise<void>(resolve => {
-          wake = resolve
-        })
-        wake = undefined
-        continue
+    try {
+      while (!settled || queue.length > 0) {
+        if (queue.length === 0) {
+          await new Promise<void>(resolve => {
+            wake = resolve
+          })
+          wake = undefined
+          continue
+        }
+        yield queue.shift()!
       }
-      yield queue.shift()!
+    } finally {
+      if (!settled) cancelController.abort()
     }
 
     let step
@@ -512,7 +572,7 @@ export class RwkvMountAdapter extends LlmAdapter {
       promptTokens: step.promptTokens,
       completionTokens: step.completionTokens,
       totalTokens: step.promptTokens + step.completionTokens,
-      durationMs: startedAt === undefined ? undefined : Date.now() - startedAt,
+      durationMs: Date.now() - startedAt,
     })
     yield {
       type: 'usage',
@@ -526,15 +586,14 @@ export class RwkvMountAdapter extends LlmAdapter {
   }
 }
 
-/** The last user message's text: what the router classifies. */
-function lastUserText(messages: readonly { role: string; content: readonly { type: string; text?: string }[] }[]): string {
-  for (let index = messages.length - 1; index >= 0; index--) {
-    const message = messages[index]!
-    if (message.role !== 'user') continue
-    const text = userWords(message.content.filter(block => block.type === 'text' && block.text).map(block => block.text).join('\n'))
-    if (text !== '') return text
+/** Index of the last real user message in the converted history (skips DSH notes). */
+function lastUserHistoryIndex(history: readonly { readonly kind: string; readonly text?: string }[]): number {
+  for (let index = history.length - 1; index >= 0; index--) {
+    const item = history[index]!
+    if (item.kind !== 'user') continue
+    if (userWords(item.text ?? '') !== '') return index
   }
-  return ''
+  return -1
 }
 
 export { findCard, DEFAULT_ROUTE_POLICY }

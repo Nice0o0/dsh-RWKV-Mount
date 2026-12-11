@@ -68,6 +68,7 @@ export interface Settings {
   outputRepairs: boolean
   guards: boolean
   duplicateGateMode: 'epoch' | 'bounded' | 'adjacent' | 'off'
+  searchCallBudget: number
   answerOpenerMode: 'default' | 'zh-only' | 'none'
   fallbackSummary: boolean
   editMode: EditMode
@@ -235,8 +236,6 @@ export function apply(ctx: Context, config: Config): void {
   ) => () => void
   on.call(ctx, 'connection/request', async (request, response, next) => {
     const catalogSettings: CatalogRouteSettings = {
-      catalogPath: () => config.catalogPath.get(),
-      inventory: deployment => adapter.inventoryFor(deployment),
       available: () => adapter.capabilitySummary(),
     }
     if (await handleCatalogRoute(request as never, response as never, catalogSettings)) return

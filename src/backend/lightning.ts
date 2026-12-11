@@ -114,7 +114,7 @@ export class LightningClient implements Generator {
       // streams the NUL as `\u0000` until max_tokens. These text stops cut both
       // that and the "model writes the next turn itself" failure. The base
       // plugin's own client-side stops still apply on top.
-      stop: this.config.stopTokens === undefined ? DEFAULT_TEXT_STOPS : [...DEFAULT_TEXT_STOPS],
+      stop: [...DEFAULT_TEXT_STOPS],
       temperature: request.sampling.temperature,
       top_k: request.sampling.topK,
       top_p: request.sampling.topP,
@@ -151,6 +151,7 @@ export class LightningClient implements Generator {
           delta: choice?.delta?.content ?? '',
           ...choice?.finish_reason ? { finish: choice.finish_reason } : {},
           ...chunk.usage?.prompt_tokens ? { promptTokens: chunk.usage.prompt_tokens } : {},
+          ...chunk.usage?.completion_tokens ? { completionTokens: chunk.usage.completion_tokens } : {},
           ...chunk.error ? { error: JSON.stringify(chunk.error) } : {},
         }
       }, {
@@ -168,7 +169,10 @@ export class LightningClient implements Generator {
 
   /** Initial states uploaded to the server (`GET /v1/state/list`), newest first. */
   async listStates(): Promise<StateInfo[]> {
-    const response = await fetch(`${this.root}/state/list`, { headers: this.headers(this.auth()) })
+    const response = await fetch(`${this.root}/state/list`, {
+      headers: this.headers(this.auth()),
+      signal: AbortSignal.timeout(10_000),
+    })
     if (response.status === 404 || response.status === 405) {
       throw new BackendError(`deployment has no /v1/state/list route (HTTP ${response.status})`, 'STATES_UNSUPPORTED', response.status)
     }
@@ -185,11 +189,16 @@ export class LightningClient implements Generator {
   /** Uploads state bytes already in memory (the settings page sends the browser's file through the Host). */
   async uploadStateBlob(blob: Blob, fileName: string): Promise<StateInfo> {
     if (blob.size > MAX_STATE_UPLOAD_BYTES) {
-      throw new BackendError(`state file is ${blob.size >> 20} MB, over the server's ${MAX_STATE_UPLOAD_BYTES >> 20} MB upload limit`, 'PAYLOAD_TOO_LARGE')
+      throw new BackendError(`state file is ${Math.floor(blob.size / (1024 * 1024))} MB, over the server's ${Math.floor(MAX_STATE_UPLOAD_BYTES / (1024 * 1024))} MB upload limit`, 'PAYLOAD_TOO_LARGE')
     }
     const form = new FormData()
     form.set('file', blob, fileName)
-    const response = await fetch(`${this.root}/state/upload`, { method: 'POST', headers: this.headers(this.auth()), body: form })
+    const response = await fetch(`${this.root}/state/upload`, {
+      method: 'POST',
+      headers: this.headers(this.auth()),
+      body: form,
+      signal: AbortSignal.timeout(120_000),
+    })
     if (response.status === 404 || response.status === 405) {
       throw new BackendError(`deployment has no /v1/state/upload route (HTTP ${response.status})`, 'STATES_UNSUPPORTED', response.status)
     }
@@ -204,12 +213,16 @@ export class LightningClient implements Generator {
       method: 'DELETE',
       headers: this.headers({ 'content-type': 'application/json', ...this.auth() }),
       body: JSON.stringify({ state_id: stateId }),
+      signal: AbortSignal.timeout(10_000),
     })
     if (!response.ok) throw await responseError(response, this.config.password)
   }
 
   async listAdapters(): Promise<AdapterInfo[]> {
-    const response = await fetch(`${this.root}/adapters`, { headers: this.headers(this.auth()) })
+    const response = await fetch(`${this.root}/adapters`, {
+      headers: this.headers(this.auth()),
+      signal: AbortSignal.timeout(10_000),
+    })
     if (response.status === 404 || response.status === 405) {
       throw new BackendError(`deployment has no /v1/adapters route (HTTP ${response.status})`, 'ADAPTERS_UNSUPPORTED', response.status)
     }
@@ -222,7 +235,7 @@ export class LightningClient implements Generator {
   async uploadAdapterBlob(adapterId: string, blob: Blob, fileName: string): Promise<string> {
     if (blob.size > MAX_ADAPTER_UPLOAD_BYTES) {
       throw new BackendError(
-        `adapter file is ${blob.size >> 20} MB, over the server's ${MAX_ADAPTER_UPLOAD_BYTES >> 20} MB request limit; upload adapter-final.pth, not a full training checkpoint`,
+        `adapter file is ${Math.floor(blob.size / (1024 * 1024))} MB, over the server's ${Math.floor(MAX_ADAPTER_UPLOAD_BYTES / (1024 * 1024))} MB request limit; upload adapter-final.pth, not a full training checkpoint`,
         'PAYLOAD_TOO_LARGE',
         413,
       )
@@ -230,7 +243,12 @@ export class LightningClient implements Generator {
     const form = new FormData()
     form.set('adapter_id', adapterId)
     form.set('file', blob, fileName)
-    const response = await fetch(`${this.root}/adapters`, { method: 'POST', headers: this.headers(this.auth()), body: form })
+    const response = await fetch(`${this.root}/adapters`, {
+      method: 'POST',
+      headers: this.headers(this.auth()),
+      body: form,
+      signal: AbortSignal.timeout(120_000),
+    })
     return this.registeredAdapter(response)
   }
 
@@ -239,6 +257,7 @@ export class LightningClient implements Generator {
       method: 'DELETE',
       headers: this.headers({ 'content-type': 'application/json', ...this.auth() }),
       body: JSON.stringify({ adapter_id: adapterId, ...version ? { adapter_version: version } : {} }),
+      signal: AbortSignal.timeout(10_000),
     })
     if (!response.ok) throw await responseError(response, this.config.password)
   }

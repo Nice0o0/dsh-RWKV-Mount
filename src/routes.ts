@@ -9,13 +9,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { CapabilitySummary } from './adapter.ts'
 import { sessionRecords, type TraceLocation } from './traces.ts'
-import type { InventoryCache } from './core/inventory.ts'
 
 export const CATALOG_ROUTE = '/api/rwkv-mount/catalog'
 
 export interface CatalogRouteSettings {
-  readonly catalogPath: () => string
-  readonly inventory: (deployment: { baseURL: string; apiKey?: string; headers?: Record<string, string> }) => InventoryCache
   readonly available: () => Promise<CapabilitySummary>
 }
 
@@ -30,7 +27,12 @@ export async function handleCatalogRoute(
   response: ServerResponse,
   settings: CatalogRouteSettings,
 ): Promise<boolean> {
-  const url = new URL(request.url ?? '/', 'http://host')
+  let url: URL
+  try {
+    url = new URL(request.url ?? '/', 'http://host')
+  } catch {
+    return false
+  }
   if (url.pathname !== CATALOG_ROUTE) return false
   if (request.method !== 'GET') {
     send(response, 405, { error: 'method not allowed' })
@@ -66,13 +68,24 @@ export async function handleTraceRoute(
   response: ServerResponse,
   settings: TraceRouteSettings,
 ): Promise<boolean> {
-  const url = new URL(request.url ?? '/', 'http://host')
+  let url: URL
+  try {
+    url = new URL(request.url ?? '/', 'http://host')
+  } catch {
+    return false
+  }
   if (url.pathname !== TRACES_ROUTE && !url.pathname.startsWith(`${TRACES_ROUTE}/`)) return false
   if (request.method !== 'GET') {
     send(response, 405, { error: 'method not allowed' })
     return true
   }
-  const session = decodeURIComponent(url.pathname.slice(TRACES_ROUTE.length + 1))
+  let session: string
+  try {
+    session = decodeURIComponent(url.pathname.slice(TRACES_ROUTE.length + 1))
+  } catch {
+    send(response, 400, { error: 'malformed session id' })
+    return true
+  }
   if (session === '') {
     send(response, 400, { error: 'session id required' })
     return true

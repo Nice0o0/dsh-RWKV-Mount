@@ -78,10 +78,16 @@ function thinkingControl(mode: ThinkingMode): string {
  * changes once a day, e.g. "Current date: 2026-11-06 (Asia/Shanghai, UTC+08:00)."
  */
 export function currentDateLine(now: number, timeZone?: string): string {
-  const format = new Intl.DateTimeFormat('en-US', {
-    ...timeZone === undefined ? {} : { timeZone },
+  const build = (tz: string | undefined) => new Intl.DateTimeFormat('en-US', {
+    ...tz === undefined ? {} : { timeZone: tz },
     year: 'numeric', month: '2-digit', day: '2-digit', timeZoneName: 'longOffset',
   })
+  let format: Intl.DateTimeFormat
+  try {
+    format = build(timeZone)
+  } catch {
+    format = build(undefined)
+  }
   const parts = Object.fromEntries(format.formatToParts(now).map(part => [part.type, part.value]))
   const zone = format.resolvedOptions().timeZone
   const offset = String(parts.timeZoneName).replace(/^GMT$/, 'GMT+00:00').replace(/^GMT/, 'UTC')

@@ -148,8 +148,12 @@ export async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator
       if (data !== '') yield data
     }
   }
+  buffer += decoder.decode()
   const last = buffer.trim()
-  if (last.startsWith('data:') && last.slice(5).trim() !== '[DONE]') yield last.slice(5).trim()
+  if (last.startsWith('data:')) {
+    const data = last.slice(5).trim()
+    if (data !== '' && data !== '[DONE]') yield data
+  }
 }
 
 export interface StreamState {
@@ -195,11 +199,11 @@ export function flushPending(state: StreamState, onDelta?: (text: string) => voi
 export async function responseError(response: Response, secret?: string): Promise<BackendError> {
   let body = ''
   try {
-    body = (await response.text()).slice(0, 500)
+    const raw = await response.text()
+    body = (secret ? raw.split(secret).join('[REDACTED]') : raw).slice(0, 500)
   } catch {
     // The status alone still identifies the failure.
   }
-  if (secret) body = body.split(secret).join('[REDACTED]')
   const code = response.status === 413 ? 'PAYLOAD_TOO_LARGE' : response.status >= 500 ? 'PROVIDER_UNAVAILABLE' : 'PROVIDER_HTTP_ERROR'
   return new BackendError(`HTTP ${response.status}: ${body || response.statusText}`, code, response.status)
 }

@@ -92,9 +92,10 @@ export function parseDirectives(message: string): ParsedMessage {
         break
       }
       default:
-        // Not a directive this plugin owns: leave it for whatever handles it next
-        // (DSH's own `@path` references look similar).
-        return { text: message.trim(), directives: [], warnings: [] }
+        // Not a directive this plugin owns: stop scanning and keep any valid
+        // directives already parsed, leaving the unknown `@token` (e.g. DSH's
+        // `@path` references) intact in the message text.
+        return { text: rest.trim(), directives, warnings }
     }
     rest = rest.slice(match[0].length)
     if (rest.trim() === '') break

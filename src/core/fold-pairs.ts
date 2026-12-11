@@ -177,20 +177,31 @@ export function foldCompletedTurn(history: readonly HistoryItem[], from: number,
   return out
 }
 
-function normalizePosixPath(raw: string): string {
-  const isAbs = raw.startsWith('/')
+const WINDOWS_DRIVE_PREFIX = /^[A-Za-z]:\//
+
+function normalizeSlashPath(raw: string): string {
+  const slashed = raw.replace(/\\/g, '/')
+  const drive = WINDOWS_DRIVE_PREFIX.exec(slashed)?.[0]
+  const isPosixAbs = drive === undefined && slashed.startsWith('/')
+  const body = drive !== undefined ? slashed.slice(drive.length) : slashed
   const parts: string[] = []
-  for (const part of raw.split('/')) {
+  for (const part of body.split('/')) {
     if (part === '' || part === '.') continue
     if (part === '..') {
       if (parts.length > 0 && parts[parts.length - 1] !== '..') parts.pop()
-      else if (!isAbs) parts.push('..')
+      else if (drive === undefined && !isPosixAbs) parts.push('..')
       continue
     }
     parts.push(part)
   }
-  if (isAbs) return `/${parts.join('/')}`
+  if (drive !== undefined) return `${drive}${parts.join('/')}`
+  if (isPosixAbs) return `/${parts.join('/')}`
   return parts.length > 0 ? parts.join('/') : '.'
+}
+
+function isAbsoluteSlashPath(raw: string): boolean {
+  const slashed = raw.replace(/\\/g, '/')
+  return slashed.startsWith('/') || WINDOWS_DRIVE_PREFIX.test(slashed)
 }
 
 export function isRuntimeContextNote(item: HistoryItem): boolean {
@@ -204,12 +215,12 @@ export function displayCleanPath(raw: unknown, cwd?: string): string | undefined
   if (typeof raw !== 'string') return undefined
   const trimmed = raw.trim()
   if (trimmed === '') return undefined
-  if (!trimmed.startsWith('/')) return normalizePosixPath(trimmed)
-  const abs = normalizePosixPath(trimmed)
+  if (!isAbsoluteSlashPath(trimmed)) return normalizeSlashPath(trimmed)
+  const abs = normalizeSlashPath(trimmed)
   if (cwd !== undefined && cwd.trim() !== '') {
-    const base = normalizePosixPath(cwd.trim())
-    if (base !== '/' && abs === base) return '.'
-    if (base !== '/' && abs.startsWith(`${base}/`)) return abs.slice(base.length + 1)
+    const base = normalizeSlashPath(cwd.trim()).replace(/\/+$/, '')
+    if (base !== '' && base !== '/' && abs === base) return '.'
+    if (base !== '' && base !== '/' && abs.startsWith(`${base}/`)) return abs.slice(base.length + 1)
   }
   return abs
 }
@@ -321,12 +332,12 @@ function canonicalToolTarget(raw: unknown, cwd?: string): string | undefined {
   if (typeof raw !== 'string') return undefined
   const trimmed = raw.trim()
   if (trimmed === '') return undefined
-  if (trimmed.startsWith('/')) return normalizePosixPath(trimmed)
+  if (isAbsoluteSlashPath(trimmed)) return normalizeSlashPath(trimmed)
   if (cwd !== undefined && cwd.trim() !== '') {
-    const base = cwd.trim().replace(/\/+$/, '') || '/'
-    return normalizePosixPath(`${base}/${trimmed}`)
+    const base = cwd.trim().replace(/\\/g, '/').replace(/\/+$/, '') || '/'
+    return normalizeSlashPath(`${base}/${trimmed}`)
   }
-  return normalizePosixPath(trimmed)
+  return normalizeSlashPath(trimmed)
 }
 
 function pairTargetPath(pair: CallPair, history: readonly HistoryItem[], cwd?: string): string | undefined {
