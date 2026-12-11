@@ -46,7 +46,7 @@ For **g1m 2.9B** (the registered `adapter_id` values must match [`models/capabil
 cd models
 for pair in "neko-g1m:neko-adapter-g1m.pth" "svg-g1m:svg-adapter-g1m.pth"; do
   id="${pair%%:*}"; file="${pair##*:}"
-  curl -X POST "http://127.0.0.1:8010/v1/adapters" -H "Content-Type: application/json" \
+  curl -X POST "http://127.0.0.1:8000/v1/adapters" -H "Content-Type: application/json" \
     -d "{\"adapter_id\":\"$id\",\"path\":\"$(pwd)/$file\"}"
 done
 ```
@@ -74,18 +74,30 @@ Install, then choose **Enable now**. A **RWKV Mount** section appears under **Se
 
 ### 2. Run the backend
 
-**Requires [rwkv_lightning_cuda](https://github.com/Alic-Li/rwkv_lightning_cuda)** — it is the only
-engine with per-request `state_id` / `adapter_id`. llama.cpp's slot state is a conversation prefix
-cache that a different prompt invalidates, so it cannot mount anything.
+**Recommended: [RWKV-Infer4CUDA](https://github.com/Nice0o0/RWKV-Infer4CUDA)** — a lightweight pure-CUDA inference edition derived from `rwkv_lightning_cuda`, 100% wire-compatible with per-request `state_id` / `adapter_id` hot-mounting, Continuous Batching, W8A16 `.rwkvq` quantization, and `RWKV_CUDA_GRAPH=1` acceleration (upstream [rwkv_lightning_cuda](https://github.com/Alic-Li/rwkv_lightning_cuda) remains fully compatible too). llama.cpp's slot state is a conversation prefix cache that a different prompt invalidates, so it cannot mount anything.
 
-Download the release for your platform and start it:
+Download the pre-built Windows or Linux x64 archive from **[RWKV-Infer4CUDA Releases](https://github.com/Nice0o0/RWKV-Infer4CUDA/releases)** (bundles `rwkv_infer_server`, `rwkv_quantize`, the vocab file, and all CUDA runtime libraries — **unzip and run, no compilation needed**; supports both `.pth` and W8A16 `.rwkvq`):
+
+**Windows (PowerShell):**
+
+```powershell
+$env:RWKV_CUDA_GRAPH = "1"
+.\rwkv_infer_server.exe `
+  --model-path C:\path\to\rwkv7-g1m-2.9b-*.pth `
+  --vocab-path .\rwkv_vocab_v20230424.txt `
+  --host 127.0.0.1 --port 8000
+```
+
+**Linux (Bash):**
 
 ```bash
-./rwkv_lighting_cuda \
+RWKV_CUDA_GRAPH=1 ./rwkv_infer_server \
   --model-path /path/to/rwkv7-g1m-2.9b-*.pth \
   --vocab-path ./rwkv_vocab_v20230424.txt \
-  --host 127.0.0.1 --port 8010
+  --host 127.0.0.1 --port 8000
 ```
+
+> Tip: for 7.2B or tight VRAM, quantize offline to W8A16 with the bundled `rwkv_quantize` (`./rwkv_quantize model.pth model_w8.rwkvq`); the source fingerprint is preserved so BF16-trained adapters still match.
 
 ### 3. Load the capabilities
 
@@ -96,12 +108,12 @@ server start (the server keeps them in memory only):
 cd models
 for pair in "neko-g1m:neko-adapter-g1m.pth" "svg-g1m:svg-adapter-g1m.pth"; do
   id="${pair%%:*}"; file="${pair##*:}"
-  curl -X POST "http://127.0.0.1:8010/v1/adapters" -H "Content-Type: application/json" \
+  curl -X POST "http://127.0.0.1:8000/v1/adapters" -H "Content-Type: application/json" \
     -d "{\"adapter_id\":\"$id\",\"path\":\"$(pwd)/$file\"}"
 done
 ```
 
-No pre-trained file fits your use case? Train your own — see [docs/training.md](docs/training.md).
+No pre-trained file fits your use case? Train your own — see [docs/training.md](docs/training.md) (training uses `rwkv_miss_tune` / `rwkv_state_tune` from `rwkv_lightning_cuda` or `RWKV-PEFT`; the exported artifacts load directly in `RWKV-Infer4CUDA`).
 
 ### 4. Configure
 
@@ -109,7 +121,7 @@ Under **Settings → RWKV Mount**:
 
 | Field | Value |
 |---|---|
-| Server address | `http://127.0.0.1:8010` |
+| Server address | `http://127.0.0.1:8000` |
 | Upstream model id | the id `/v1/models` returns |
 | **catalogPath** | absolute path to [`models/capabilities.json`](models/capabilities.json) |
 
@@ -268,7 +280,7 @@ Details in [docs/routing.md](docs/routing.md).
 
 ## Credits
 
-The idea comes from [From State Tuning and MiSS to Dynamic State & Adapter Loading](https://zhuanlan.zhihu.com/p/2084593015339991309) (Alic-Li) — "Base + State + Adapter = the model this request actually runs"; the engine and training tools are [rwkv_lightning_cuda](https://github.com/Alic-Li/rwkv_lightning_cuda); the plugin skeleton and wire protocol come from [dsh-rwkv-plugin](https://github.com/No-22-Github/dsh-rwkv-plugin); the model, tokenizer, and method from [RWKV](https://github.com/BlinkDL/RWKV-LM) (Apache-2.0), [rwkv-tokenizer](https://github.com/cahya-wirawan/rwkv-tokenizer) (MIT OR Apache-2.0), and [MiSS](https://arxiv.org/abs/2409.15371).
+The idea comes from [From State Tuning and MiSS to Dynamic State & Adapter Loading](https://zhuanlan.zhihu.com/p/2084593015339991309) (Alic-Li) — "Base + State + Adapter = the model this request actually runs"; the recommended inference backend is [RWKV-Infer4CUDA](https://github.com/Nice0o0/RWKV-Infer4CUDA) (MIT), built on the HTTP protocol and training tools from [rwkv_lightning_cuda](https://github.com/Alic-Li/rwkv_lightning_cuda); the plugin skeleton and wire protocol come from [dsh-rwkv-plugin](https://github.com/No-22-Github/dsh-rwkv-plugin); the model, tokenizer, and method from [RWKV](https://github.com/BlinkDL/RWKV-LM) (Apache-2.0), [rwkv-tokenizer](https://github.com/cahya-wirawan/rwkv-tokenizer) (MIT OR Apache-2.0), and [MiSS](https://arxiv.org/abs/2409.15371).
 
 Training datasets: [svgrepo](https://huggingface.co/datasets/nyuuzyou/svgrepo) (CC0/Apache/PD/MIT subsets), [wikitables](https://huggingface.co/datasets/penfever/wikitables) (Wikipedia, CC BY-SA derived), and [NekoQA-10K](https://huggingface.co/datasets/liumindmind/NekoQA-10K) (Apache-2.0).
 

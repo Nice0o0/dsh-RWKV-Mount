@@ -12,13 +12,13 @@
 //
 //   node scripts/health-check.ts --state <state-id> [--state <id> ...]
 //   node scripts/health-check.ts --adapter <id>[,<id>...] [--scales 0,0.1,0.5,1,2]
-//   node scripts/health-check.ts --state <id> --adapter <id> --url http://127.0.0.1:8010
+//   node scripts/health-check.ts --state <id> --adapter <id> --url http://127.0.0.1:8000
 
 import { parseArgs } from 'node:util'
 
 const { values } = parseArgs({
   options: {
-    url: { type: 'string', default: 'http://127.0.0.1:8010' },
+    url: { type: 'string', default: 'http://127.0.0.1:8000' },
     model: { type: 'string', default: 'm' },
     state: { type: 'string', multiple: true, default: [] },
     adapter: { type: 'string' },

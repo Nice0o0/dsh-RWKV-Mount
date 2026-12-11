@@ -14,7 +14,7 @@ import re
 import urllib.error
 import urllib.request
 
-DEFAULT_ENGINE = "http://127.0.0.1:8010"
+DEFAULT_ENGINE = "http://127.0.0.1:8000"
 DEFAULT_MODEL = "rwkv7-g1m-2.9b"
 DEFAULT_CATALOG = str(Path(__file__).resolve().parent.parent / "models" / "capabilities.json")
 

@@ -123,6 +123,8 @@ The converters therefore count tokens with the vendored tokenizer instead of est
 
 ## Training parameters
 
+> **Note:** [RWKV-Infer4CUDA](https://github.com/Nice0o0/RWKV-Infer4CUDA) is a pure CUDA inference engine (no training binaries). Train adapters/states with `rwkv_miss_tune` / `rwkv_state_tune` from [rwkv_lightning_cuda](https://github.com/Alic-Li/rwkv_lightning_cuda) (or `RWKV-PEFT`), then register the exported `.pth` directly on `RWKV-Infer4CUDA`.
+
 Use the values the engine's own docs give; the numbers below were verified end to end.
 
 | Trainer | Command | Output |

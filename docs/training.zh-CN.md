@@ -121,6 +121,8 @@ rwkv_miss_tune: Training row exceeds ctx; use a longer context bucket (truncatio
 
 ## 训练配置
 
+> **说明**：推荐的推理后端 [RWKV-Infer4CUDA](https://github.com/Nice0o0/RWKV-Infer4CUDA) 已剥离训练模块；训练仍使用 [rwkv_lightning_cuda](https://github.com/Alic-Li/rwkv_lightning_cuda) 的 `rwkv_miss_tune` / `rwkv_state_tune`（或 `RWKV-PEFT`），导出的 `.pth` 文件可直接注册到 `RWKV-Infer4CUDA` 热挂载推理。
+
 ```bash
 # SVG adapter
 ./rwkv_miss_tune \

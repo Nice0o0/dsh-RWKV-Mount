@@ -155,7 +155,7 @@ export class RwkvMountAdapter extends LlmAdapter {
       provider,
       id: model.id,
       name: model.name ?? model.id,
-      description: `rwkv_lightning · ${model.model} · capability routing`,
+      description: `RWKV-Infer4CUDA · ${model.model} · capability routing`,
       inputModalities: ['text'] as const,
     })))
   }

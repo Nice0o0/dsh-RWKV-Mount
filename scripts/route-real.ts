@@ -2,7 +2,7 @@
  * Drive the plugin's real router against a live engine.
  *
  * Uses the shipped code paths — `parseCardFile`, `resolveCatalog` and
- * `routeCapability` — with a Generator that talks to rwkv_lightning_cuda, so the
+ * `routeCapability` — with a Generator that talks to RWKV-Infer4CUDA (or rwkv_lightning_cuda), so the
  * whole routing turn runs: real system prompt, <tool_call> envelope, repair
  * pass, filler gate and protocolRetries=0.
  *
@@ -23,7 +23,7 @@ const flag = (name: string, fallback: string): string => {
   return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1]! : fallback
 }
 const MODEL = flag('model', 'rwkv7-g1m-2.9b')
-const PORT = flag('port', '8010')
+const PORT = flag('port', '8000')
 const DEFAULT_CATALOG = fileURLToPath(new URL('../models/capabilities.json', import.meta.url))
 const CATALOG = flag('catalog', DEFAULT_CATALOG)
 

@@ -82,9 +82,9 @@ export type Config = { providers: string[] } & { [K in keyof Settings]: Volatile
 const Model = z.object({
   id: z.string().required().description('Model id selected in DSH (provider/model route).'),
   name: z.string().description('Display name.'),
-  baseURL: z.string().required().description('rwkv_lightning_cuda server root, e.g. http://127.0.0.1:8000.'),
+  baseURL: z.string().required().description('RWKV-Infer4CUDA (or compatible rwkv_lightning_cuda) server root, e.g. http://127.0.0.1:8000.'),
   model: z.string().required().description('Upstream model id from /v1/models.'),
-  apiKey: z.string().description('rwkv_lightning --password value.'),
+  apiKey: z.string().description('Server --password value.'),
   headers: z.dict(z.string()).description('Extra request headers (Cloudflare Access service token).'),
   contextWindow: z.natural().description('Context window advertised to DSH.'),
   stateId: z.string().description('Fallback state mounted when the catalog routes nothing; empty = zero state.'),

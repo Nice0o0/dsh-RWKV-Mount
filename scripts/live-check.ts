@@ -1,4 +1,4 @@
-// Live end-to-end against a real rwkv_lightning_cuda server: does the plugin's
+// Live end-to-end against a real RWKV-Infer4CUDA (or rwkv_lightning_cuda) server: does the plugin's
 // route -> mount -> run chain actually change what the model does?
 //
 // Unlike the mock tests, this asserts on real model behaviour: the same user

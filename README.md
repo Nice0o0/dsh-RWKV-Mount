@@ -46,7 +46,7 @@
 cd models
 for pair in "neko-g1m:neko-adapter-g1m.pth" "svg-g1m:svg-adapter-g1m.pth"; do
   id="${pair%%:*}"; file="${pair##*:}"
-  curl -X POST "http://127.0.0.1:8010/v1/adapters" -H "Content-Type: application/json" \
+  curl -X POST "http://127.0.0.1:8000/v1/adapters" -H "Content-Type: application/json" \
     -d "{\"adapter_id\":\"$id\",\"path\":\"$(pwd)/$file\"}"
 done
 ```
@@ -74,17 +74,31 @@ https://github.com/Nice0o0/dsh-RWKV-Mount
 
 ### 2. 启动后端
 
-**必须用 [rwkv_lightning_cuda](https://github.com/Alic-Li/rwkv_lightning_cuda)** —— 只有它支持请求级 `state_id` / `adapter_id`。
+**推荐使用 [RWKV-Infer4CUDA](https://github.com/Nice0o0/RWKV-Infer4CUDA)**（`rwkv_lightning_cuda` 的轻量化纯 CUDA 推理版，协议 100% 兼容，支持 Continuous Batching、W8A16 `.rwkvq` 量化、`RWKV_CUDA_GRAPH=1` 加速以及请求级 `state_id` / `adapter_id` 热挂载；原有的 [rwkv_lightning_cuda](https://github.com/Alic-Li/rwkv_lightning_cuda) 也同样兼容）。
 llama.cpp 的 slot state 是对话前缀缓存，换个 prompt 就失效，做不了挂载。
 
-下载对应平台的 release，直接跑：
+按平台从 **[RWKV-Infer4CUDA Releases](https://github.com/Nice0o0/RWKV-Infer4CUDA/releases)** 下载预编译压缩包（已自带 `rwkv_infer_server`、`rwkv_quantize`、词表和全部 CUDA 运行时动态库，**解压即跑，无需编译**；`.pth` 和离线量化后的 `.rwkvq` 均支持）：
+
+**Windows (PowerShell)：**
+
+```powershell
+$env:RWKV_CUDA_GRAPH = "1"
+.\rwkv_infer_server.exe `
+  --model-path C:\path\to\rwkv7-g1m-2.9b-*.pth `
+  --vocab-path .\rwkv_vocab_v20230424.txt `
+  --host 127.0.0.1 --port 8000
+```
+
+**Linux (Bash)：**
 
 ```bash
-./rwkv_lighting_cuda \
+RWKV_CUDA_GRAPH=1 ./rwkv_infer_server \
   --model-path /path/to/rwkv7-g1m-2.9b-*.pth \
   --vocab-path ./rwkv_vocab_v20230424.txt \
-  --host 127.0.0.1 --port 8010
+  --host 127.0.0.1 --port 8000
 ```
+
+> 7.2B 或显存紧张时，可以先用压缩包里自带的 `rwkv_quantize` 转成 W8A16 `.rwkvq`（`./rwkv_quantize model.pth model_w8.rwkvq`）再启动（manifest 指纹沿用源权重，adapter 照常匹配）。
 
 ### 3. 加载能力文件
 
@@ -94,12 +108,12 @@ llama.cpp 的 slot state 是对话前缀缓存，换个 prompt 就失效，做�
 cd models
 for pair in "neko-g1m:neko-adapter-g1m.pth" "svg-g1m:svg-adapter-g1m.pth"; do
   id="${pair%%:*}"; file="${pair##*:}"
-  curl -X POST "http://127.0.0.1:8010/v1/adapters" -H "Content-Type: application/json" \
+  curl -X POST "http://127.0.0.1:8000/v1/adapters" -H "Content-Type: application/json" \
     -d "{\"adapter_id\":\"$id\",\"path\":\"$(pwd)/$file\"}"
 done
 ```
 
-现成的不合用？自己训一份，见 [docs/training.zh-CN.md](docs/training.zh-CN.md)。
+现成的不合用？自己训一份，见 [docs/training.zh-CN.md](docs/training.zh-CN.md)（训练需用 `rwkv_lightning_cuda` 的 `rwkv_miss_tune` / `rwkv_state_tune` 或 `RWKV-PEFT`，产物直接加载到 `RWKV-Infer4CUDA`）。
 
 ### 4. 配置
 
@@ -107,7 +121,7 @@ done
 
 | 字段 | 值 |
 |---|---|
-| 服务地址 | `http://127.0.0.1:8010` |
+| 服务地址 | `http://127.0.0.1:8000` |
 | 上游模型 ID | `/v1/models` 返回的 id |
 | **catalogPath** | [`models/capabilities.json`](models/capabilities.json) 的绝对路径 |
 
@@ -256,7 +270,8 @@ model_final_this_one_is_final.pth
 思路来自 [《从 State Tuning、MiSS 到 Dynamic State & Adapter Loading》](https://zhuanlan.zhihu.com/p/2084593015339991309)（Alic-Li）——「Base + State + Adapter = 当前请求真正使用的模型」。
 
 基于 [dsh-rwkv-plugin](https://github.com/No-22-Github/dsh-rwkv-plugin)（MIT）、
-[rwkv_lightning_cuda](https://github.com/Alic-Li/rwkv_lightning_cuda)、
+[RWKV-Infer4CUDA](https://github.com/Nice0o0/RWKV-Infer4CUDA)（MIT，推荐推理后端）、
+[rwkv_lightning_cuda](https://github.com/Alic-Li/rwkv_lightning_cuda)（上游推理协议与训练工具）、
 [RWKV](https://github.com/BlinkDL/RWKV-LM)（Apache-2.0）、
 [MiSS](https://arxiv.org/abs/2409.15371)、
 [rwkv-tokenizer](https://github.com/cahya-wirawan/rwkv-tokenizer)（MIT OR Apache-2.0）。

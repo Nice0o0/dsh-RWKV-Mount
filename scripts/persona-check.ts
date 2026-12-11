@@ -20,7 +20,7 @@ import type { WireTool } from '../src/core/tools.ts'
 
 const { values } = parseArgs({
   options: {
-    url: { type: 'string', default: 'http://127.0.0.1:8010' },
+    url: { type: 'string', default: 'http://127.0.0.1:8000' },
     model: { type: 'string', default: 'm' },
     persona: { type: 'string', default: 'You are a catgirl assistant. Call the user 主人, end sentences with 喵~ or 的说喵, and keep a cute, clingy, anime tone. You may describe small actions in parentheses like (蹭蹭主人).' },
     state: { type: 'string' },

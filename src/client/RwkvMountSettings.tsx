@@ -29,7 +29,7 @@ export interface ModelDraft {
   adapterId?: string
 }
 
-const BLANK_MODEL: ModelDraft = { id: '', baseURL: 'http://127.0.0.1:8010', model: '', contextWindow: 32768 }
+const BLANK_MODEL: ModelDraft = { id: '', baseURL: 'http://127.0.0.1:8000', model: '', contextWindow: 32768 }
 
 interface Settings {
   models: ModelDraft[]
@@ -238,8 +238,8 @@ function ModelEditor(props: {
         <Field label="显示名" hint="留空则同模型 ID">
           <TextInput value={draft.name} disabled={disabled} placeholder="默认同模型 ID" onChange={value => set('name', value)} />
         </Field>
-        <Field label="服务地址" hint="rwkv_lightning_cuda 的地址，填到端口">
-          <TextInput value={draft.baseURL} disabled={disabled} placeholder="127.0.0.1:8010" onChange={value => set('baseURL', value)} />
+        <Field label="服务地址" hint="RWKV-Infer4CUDA（或 rwkv_lightning_cuda）的地址，填到端口">
+          <TextInput value={draft.baseURL} disabled={disabled} placeholder="127.0.0.1:8000" onChange={value => set('baseURL', value)} />
         </Field>
         <Field label="上游模型 ID" hint="/v1/models 里的 id">
           <TextInput value={draft.model} disabled={disabled} placeholder="rwkv7-g1m-2.9b-…" onChange={value => set('model', value)} />

@@ -82,16 +82,18 @@ state 只校验结构（层数、形状、dtype），挂到同架构的其他 2.
 
 ## 使用
 
-### 1. 启动 rwkv_lightning_cuda
+### 1. 启动推理服务（RWKV-Infer4CUDA）
 
-以 **g1m 2.9B** 为例：
+从 **[RWKV-Infer4CUDA Releases](https://github.com/Nice0o0/RWKV-Infer4CUDA/releases)** 下载对应平台预编译包并解压（自带 `rwkv_infer_server`、词表与 CUDA 运行时库，无需编译；`rwkv_lightning_cuda` 同样完全兼容）。以 **g1m 2.9B** 为例：
 
 ```bash
-./rwkv_lighting_cuda \
+RWKV_CUDA_GRAPH=1 ./rwkv_infer_server \
   --model-path /path/to/rwkv7-g1m-2.9b-20261130-ctx65536.pth \
   --vocab-path ./rwkv_vocab_v20230424.txt \
-  --host 127.0.0.1 --port 8010
+  --host 127.0.0.1 --port 8000
 ```
+
+（Windows PowerShell 下为 `$env:RWKV_CUDA_GRAPH = "1"; .\rwkv_infer_server.exe --model-path ... --vocab-path .\rwkv_vocab_v20230424.txt --host 127.0.0.1 --port 8000`；支持 `.pth` 和 `rwkv_quantize` 生成的 `.rwkvq` 量化权重。）
 
 ### 2. 注册能力文件
 
@@ -100,7 +102,7 @@ state 只校验结构（层数、形状、dtype），挂到同架构的其他 2.
 ```bash
 for pair in "neko-g1m:neko-adapter-g1m.pth" "svg-g1m:svg-adapter-g1m.pth"; do
   id="${pair%%:*}"; file="${pair##*:}"
-  curl -X POST "http://127.0.0.1:8010/v1/adapters" \
+  curl -X POST "http://127.0.0.1:8000/v1/adapters" \
     -H "Content-Type: application/json" \
     -d "{\"adapter_id\":\"$id\",\"path\":\"$(pwd)/models/$file\"}"
 done
@@ -109,7 +111,7 @@ done
 **g1m 7.2B**（与 `models/capabilities-72b.json` 对应）：
 
 ```bash
-curl -X POST "http://127.0.0.1:8010/v1/adapters" \
+curl -X POST "http://127.0.0.1:8000/v1/adapters" \
   -H "Content-Type: application/json" \
   -d "{\"adapter_id\":\"neko-72b\",\"path\":\"$(pwd)/models/neko-adapter-72b.pth\"}"
 ```
@@ -119,13 +121,13 @@ curl -X POST "http://127.0.0.1:8010/v1/adapters" \
 ```bash
 for pair in "neko:neko-adapter.pth" "svg:svg-adapter.pth" "tables:tables-adapter.pth"; do
   id="${pair%%:*}"; file="${pair##*:}"
-  curl -X POST "http://127.0.0.1:8010/v1/adapters" \
+  curl -X POST "http://127.0.0.1:8000/v1/adapters" \
     -H "Content-Type: application/json" \
     -d "{\"adapter_id\":\"$id\",\"path\":\"$(pwd)/models/legacy-g1l/$file\"}"
 done
 
 # 旧版 state（上传，拿到返回的 state_id）
-curl -X POST "http://127.0.0.1:8010/v1/state/upload" \
+curl -X POST "http://127.0.0.1:8000/v1/state/upload" \
   -F "file=@models/legacy-g1l/neko-state.pth" --output state-upload.json
 # → {"state_id":"neko-state-01a22328-...", ...}
 ```
@@ -136,7 +138,7 @@ curl -X POST "http://127.0.0.1:8010/v1/state/upload" \
 
 | 字段 | 值 |
 |---|---|
-| 服务地址 | `http://127.0.0.1:8010` |
+| 服务地址 | `http://127.0.0.1:8000` |
 | 上游模型 ID | `/v1/models` 返回的 id |
 | **catalogPath** | 本目录 `capabilities.json`（2.9B）或 `capabilities-72b.json`（7.2B）的绝对路径 |
 
@@ -218,7 +220,7 @@ b40ea68782055e9975c5968bc88ab741dca76edab96152519c31f08cb6ca22cd  legacy-g1l/svg
 
 ## 重新训练
 
-想换成自己的基模或数据，见 [docs/training.zh-CN.md](../docs/training.zh-CN.md)：
+`RWKV-Infer4CUDA` 是纯推理引擎，不含训练工具；重新训练使用上游 [rwkv_lightning_cuda](https://github.com/Alic-Li/rwkv_lightning_cuda) 的 `rwkv_miss_tune` / `rwkv_state_tune`（或 `RWKV-PEFT`），导出的 `.pth` 产物可直接挂到 `RWKV-Infer4CUDA` 上推理。完整流程见 [docs/training.zh-CN.md](../docs/training.zh-CN.md)：
 
 ```bash
 # adapter

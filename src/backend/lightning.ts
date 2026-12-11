@@ -1,6 +1,6 @@
-// rwkv_lightning CUDA raw continuation: POST /v1/batch/completions with
-// `contents`, integer stop_tokens, optional uploaded state_id or adapter_id.
-// Ported from RWKV-Agent internal/continuation/rwkvlightning.
+// RWKV-Infer4CUDA (and compatible rwkv_lightning_cuda) raw continuation:
+// POST /v1/batch/completions with `contents`, text stops, optional uploaded
+// state_id or registered adapter_id.
 
 import { openAsBlob } from 'node:fs'
 import { basename } from 'node:path'
@@ -14,7 +14,7 @@ import {
 } from './generator.ts'
 import { readCompletionStream } from './stream.ts'
 
-/** rwkv_lightning_cuda rejects state uploads over 512 MiB. */
+/** RWKV-Infer4CUDA / rwkv_lightning_cuda rejects state uploads over 512 MiB. */
 export const MAX_STATE_UPLOAD_BYTES = 512 << 20
 /**
  * The server's request-body cap is the state limit plus 1 MiB of form overhead,

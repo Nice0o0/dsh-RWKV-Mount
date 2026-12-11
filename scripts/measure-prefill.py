@@ -4,7 +4,7 @@ Prefill time is the gap between sending the request and the first streamed
 token; with max_tokens=1 the whole call is essentially prefill. Prompt sizes
 are swept so the number is a rate, not one anecdote.
 
-  python -I scripts/measure-prefill.py --model ID --port 8010
+  python -I scripts/measure-prefill.py --model ID --port 8000
 """
 
 import argparse
@@ -27,13 +27,15 @@ def prompt_of(tokens_wanted: int) -> str:
 
 
 def count_tokens(text: str, port: int, model: str) -> int | None:
-    body = json.dumps({"model": model, "prompt": text}).encode()
+    body = json.dumps({"model": model, "text": text}).encode()
     req = urllib.request.Request(
         f"http://127.0.0.1:{port}/v1/tokens/count",
         data=body, headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=60) as res:
-            return int(json.load(res)["count"])
+            data = json.load(res)
+            val = data.get("tokens", data.get("count"))
+            return int(val) if val is not None else None
     except (urllib.error.URLError, TimeoutError, KeyError, ValueError, json.JSONDecodeError):
         return None
 
@@ -62,7 +64,7 @@ def one_run(text: str, port: int, model: str, max_tokens: int) -> tuple[float, i
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True)
-    ap.add_argument("--port", type=int, default=8010)
+    ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--sizes", default="128,512,2048,8192")
     ap.add_argument("--repeat", type=int, default=3)
     ap.add_argument("--decode", type=int, default=1,
