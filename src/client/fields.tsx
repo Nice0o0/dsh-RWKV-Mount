@@ -1,12 +1,22 @@
 // Reusable form field primitives for the RWKV settings page.
 
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 
 export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
-export function Field(props: { label: string; hint?: ReactNode; wide?: boolean; children: ReactNode }) {
+export function Field(props: { label: string; hint?: ReactNode; wide?: boolean; asGroup?: boolean; children: ReactNode }) {
+  const className = props.wide ? 'rwkv-field rwkv-wide' : 'rwkv-field'
+  if (props.asGroup) {
+    return (
+      <div className={className} role="group" aria-label={props.label}>
+        <span className="rwkv-label">{props.label}</span>
+        {props.children}
+        {props.hint ? <p className="rwkv-hint">{props.hint}</p> : null}
+      </div>
+    )
+  }
   return (
-    <label className={props.wide ? 'rwkv-field rwkv-wide' : 'rwkv-field'}>
+    <label className={className}>
       <span className="rwkv-label">{props.label}</span>
       {props.children}
       {props.hint ? <p className="rwkv-hint">{props.hint}</p> : null}
@@ -37,17 +47,38 @@ export function NumberInput(props: {
   onChange: (value: number | undefined) => void
   placeholder?: string
   disabled?: boolean
+  integer?: boolean
+  min?: number
 }) {
   const [text, setText] = useState(props.value === undefined ? '' : String(props.value))
+  const [focused, setFocused] = useState(false)
+  useEffect(() => {
+    if (!focused) setText(props.value === undefined ? '' : String(props.value))
+  }, [props.value, focused])
   return (
     <input
-      className="rwkv-input" inputMode="decimal" value={text} placeholder={props.placeholder} disabled={props.disabled}
+      className="rwkv-input"
+      inputMode={props.integer ? 'numeric' : 'decimal'}
+      value={text}
+      placeholder={props.placeholder}
+      disabled={props.disabled}
+      onFocus={() => setFocused(true)}
+      onBlur={() => {
+        setFocused(false)
+        setText(props.value === undefined ? '' : String(props.value))
+      }}
       onChange={event => {
         const next = event.target.value
         setText(next)
+        if (next.trim() === '') {
+          props.onChange(undefined)
+          return
+        }
         const parsed = Number(next)
-        if (next.trim() === '') props.onChange(undefined)
-        else if (Number.isFinite(parsed)) props.onChange(parsed)
+        if (!Number.isFinite(parsed)) return
+        if (props.integer && !Number.isInteger(parsed)) return
+        if (props.min !== undefined && parsed < props.min) return
+        props.onChange(parsed)
       }}
     />
   )
@@ -80,11 +111,18 @@ export function HeadersInput(props: {
   onChange: (value: Record<string, string> | undefined, error?: string) => void
   disabled?: boolean
 }) {
-  const [text, setText] = useState(() => props.value && Object.keys(props.value).length > 0 ? JSON.stringify(props.value, null, 2) : '')
+  const format = (v: Record<string, string> | undefined) => v && Object.keys(v).length > 0 ? JSON.stringify(v, null, 2) : ''
+  const [text, setText] = useState(() => format(props.value))
+  const [focused, setFocused] = useState(false)
+  useEffect(() => {
+    if (!focused) setText(format(props.value))
+  }, [props.value, focused])
   return (
     <textarea
       className="rwkv-input" value={text} disabled={props.disabled} spellCheck={false}
       placeholder={'{"CF-Access-Client-Id": "…", "CF-Access-Client-Secret": "…"}'}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
       onChange={event => {
         setText(event.target.value)
         if (event.target.value.trim() === '') return props.onChange(undefined)

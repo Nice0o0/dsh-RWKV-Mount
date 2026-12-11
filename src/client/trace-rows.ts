@@ -50,46 +50,61 @@ function isReportableDiagnostic(record: TraceRecord): boolean {
     && (record.error ?? '') !== ''
 }
 
+function purposeKey(record: TraceRecord): string {
+  return record.purpose === undefined || record.purpose === '' || record.purpose === 'chat' || record.purpose === 'agent'
+    ? ''
+    : record.purpose
+}
+
+function mergeRepairs(stepRepairs: readonly string[] | undefined, genRepairs: readonly string[] | undefined): readonly string[] | undefined {
+  if (stepRepairs === undefined && genRepairs === undefined) return undefined
+  const merged = [...new Set([...(genRepairs ?? []), ...(stepRepairs ?? [])])]
+  return merged
+}
+
 export function rowsOf(records: readonly TraceRecord[]): Row[] {
   const rows: Row[] = []
   let request = 0
   /**
-   * The generation that belongs to the request being closed: its text, the exact
-   * bytes the model received, and how it ended. A `step` record has none of this
-   * — it is accounting — so the closing row borrows it from here.
+   * Pending generation per request purpose (`""` for user turns, e.g.
+   * `"session-title"` for background title requests) so interleaved concurrent
+   * requests never cross-attach prompts or outputs.
    */
-  let pending: TraceRecord | undefined
+  const pendingByPurpose = new Map<string, TraceRecord>()
 
-  const closeRow = (record: TraceRecord, tokens: number): TraceRecord =>
-    pending === undefined
-      ? record
-      : {
-        ...record,
-        ...pending.output === undefined ? {} : { output: pending.output },
-        ...pending.prompt === undefined ? {} : { prompt: pending.prompt },
-        ...pending.finish === undefined ? {} : { finish: pending.finish },
-        ...pending.action === undefined ? {} : { action: pending.action },
-        ...pending.outcome === undefined ? {} : { outcome: pending.outcome },
-        ...pending.repairs === undefined ? {} : { repairs: pending.repairs },
-        ...pending.stop === undefined ? {} : { stop: pending.stop },
-      }
+  const closeRow = (record: TraceRecord, pending: TraceRecord | undefined): TraceRecord => {
+    if (pending === undefined) return record
+    const repairs = mergeRepairs(record.repairs, pending.repairs)
+    return {
+      ...record,
+      ...pending.output === undefined ? {} : { output: pending.output },
+      ...pending.prompt === undefined ? {} : { prompt: pending.prompt },
+      ...pending.finish === undefined ? {} : { finish: pending.finish },
+      ...pending.action === undefined ? {} : { action: pending.action },
+      ...pending.outcome === undefined ? {} : { outcome: pending.outcome },
+      ...repairs === undefined ? {} : { repairs },
+      ...pending.stop === undefined ? {} : { stop: pending.stop },
+    }
+  }
 
   for (const record of records) {
+    const key = purposeKey(record)
     if (isReportableDiagnostic(record)) {
       rows.push({
-        kind: record.purpose === undefined ? 'answer' : 'internal',
+        kind: key === '' ? 'answer' : 'internal',
         record,
         request,
         tokens: 0,
       })
-      pending = undefined
+      pendingByPurpose.delete(key)
       request++
       continue
     }
     if (record.stage === 'step' && !isDiagnosticStep(record)) {
-      const kind: RowKind = record.purpose === undefined ? 'answer' : 'internal'
-      rows.push({ kind, record: closeRow(record, record.totalTokens ?? 0), request, tokens: record.totalTokens ?? 0 })
-      pending = undefined
+      const kind: RowKind = key === '' ? 'answer' : 'internal'
+      const pending = pendingByPurpose.get(key)
+      rows.push({ kind, record: closeRow(record, pending), request, tokens: record.totalTokens ?? 0 })
+      pendingByPurpose.delete(key)
       request++
       continue
     }
@@ -109,11 +124,12 @@ export function rowsOf(records: readonly TraceRecord[]): Row[] {
       rows.push({ kind: 'mount', record, request, tokens: 0 })
       continue
     }
-    // A generation: it carries the text of the request being closed, and the
-    // exact bytes the model was given.
-    if (record.output !== undefined && record.output !== '') pending = record
-    else if (record.prompt !== undefined && pending === undefined) pending = record
-    else if (record.prompt !== undefined && pending !== undefined) pending = { ...pending, prompt: record.prompt }
+    // A generation: replace the pending generation for this purpose whenever it
+    // carries output or a prompt so a newer empty generation never inherits an
+    // older generation's stale output.
+    if (record.output !== undefined || record.prompt !== undefined) {
+      pendingByPurpose.set(key, record)
+    }
   }
   return rows
 }

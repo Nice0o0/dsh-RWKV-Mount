@@ -54,14 +54,17 @@ export interface ConfigFormLike {
 export function apply(ctx: Context): void {
   const services = ctx as unknown as ClientServices
   const form = services.configForms.get(NAMESPACE)
-  // configForms.set reports only true/false. After a refused write, repeat it
-  // through the settings remote to read the Host's reason; a refused write
-  // changed nothing, so the repeat is refused the same way.
-  const explain = async (field: string, value: unknown): Promise<string> => {
+  // configForms.set/unset reports only true/false. After a refused write, repeat
+  // the exact same op against the revision that was refused (never a newer
+  // revision) so it cannot accidentally commit on a transient revision conflict.
+  const explain = async (field: string, value: unknown, revision: number | undefined): Promise<string> => {
     const mutate = services.remote?.settings?.mutate
     if (mutate === undefined) return ''
+    const op = value === undefined || value === ''
+      ? { op: 'unset', path: [field] }
+      : { op: 'set', path: [field], value }
     try {
-      const result = await mutate.call(services.remote!.settings, NAMESPACE, [{ op: 'set', path: [field], value }], form.getSnapshot().revision)
+      const result = await mutate.call(services.remote!.settings, NAMESPACE, [op], revision)
       return result.ok ? '' : result.error?.message ?? result.error?.code ?? ''
     } catch (error) {
       return error instanceof Error ? error.message : String(error)
@@ -86,7 +89,7 @@ export function apply(ctx: Context): void {
       id: 'rwkv-mount-trace',
       order: 45,
       label: () => 'RWKV Mount',
-      inject: (sessionId: string) => ({ session: String(sessionId) }),
+      inject: (sessionId: string | undefined) => ({ session: typeof sessionId === 'string' ? sessionId : '' }),
     }, RwkvMountTraceView))),
     'rwkv-mount: trace view',
   )

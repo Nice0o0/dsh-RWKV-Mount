@@ -11,6 +11,7 @@
 // work rather than DSH's; widths are proportional to `totalTokens` per request.
 
 import { useEffect, useMemo, useState } from 'react'
+import type { TraceRecord } from '../trace-stats.ts'
 import { rowsOf, type Row, type RowKind } from './trace-rows.ts'
 
 const TRACES_ROUTE = '/api/rwkv-mount/traces'
@@ -30,28 +31,6 @@ interface MountInfo {
   readonly generations?: number
 }
 
-interface TraceRecord {
-  readonly at?: string
-  readonly model?: string
-  readonly purpose?: string
-  readonly stage?: string
-  readonly prompt?: string
-  readonly output?: string
-  readonly finish?: string
-  readonly action?: string
-  readonly outcome?: string
-  readonly repairs?: readonly string[]
-  readonly decision?: string
-  readonly mount?: MountInfo | string
-  readonly generations?: number
-  readonly attempts?: number
-  readonly error?: string
-  readonly promptTokens?: number
-  readonly completionTokens?: number
-  readonly totalTokens?: number
-  readonly durationMs?: number
-}
-
 interface TraceBody {
   readonly session: string
   readonly records: readonly TraceRecord[]
@@ -68,6 +47,8 @@ const KIND_TAG: Record<RowKind, string> = {
 
 const TRIGGER_LABEL: Record<string, string> = {
   first: '首条消息',
+  cleared: '已清空挂载',
+  directive: '用户指定',
   explicit: '明确要求切换',
   'topic-shift': '换话题',
   'mount-unavailable': '挂载失效',
@@ -77,7 +58,7 @@ const TRIGGER_LABEL: Record<string, string> = {
 }
 
 function mountOf(record: TraceRecord): MountInfo {
-  return typeof record.mount === 'object' && record.mount !== null ? record.mount : {}
+  return typeof record.mount === 'object' && record.mount !== null ? record.mount as MountInfo : {}
 }
 
 /** The part of an output after a leading think block. */
@@ -91,19 +72,34 @@ function afterThink(output: string): string {
 function thinkOf(output: string): string {
   const text = output.trimStart()
   if (!text.startsWith('<think')) return ''
-  const end = text.indexOf('</think>')
-  return text.slice(text.indexOf('>') + 1, end < 0 ? undefined : end).trim()
+  const openEnd = text.indexOf('>')
+  if (openEnd < 0) return ''
+  const end = text.indexOf('</think>', openEnd + 1)
+  return text.slice(openEnd + 1, end < 0 ? undefined : end).trim()
 }
-
 
 function toneOf(row: Row): Tone {
   if (row.kind === 'internal') return 'neutral'
   if (row.kind === 'mount') {
-    const card = mountOf(row.record).cardId
-    return card === undefined || card === '' ? 'neutral' : 'clean'
+    const mount = mountOf(row.record)
+    const active = (mount.cardId !== undefined && mount.cardId !== '')
+      || mount.stateId !== undefined
+      || mount.adapterId !== undefined
+    return active ? 'clean' : 'neutral'
   }
-  if (row.kind === 'route') return row.record.outcome === 'run' ? 'clean' : 'error'
-  return (row.record.decision ?? '').startsWith('final') ? 'clean' : 'touched'
+  if (row.kind === 'route') {
+    if (row.record.outcome === 'run') return 'clean'
+    if (row.record.outcome === 'final') return 'neutral'
+    return 'error'
+  }
+  const decision = row.record.decision ?? ''
+  if (decision === 'catalog-error' || row.record.error !== undefined) return 'error'
+  const repaired = (row.record.repairs ?? []).length > 0 || (row.record.attempts ?? 1) > 1
+  if (repaired) return 'touched'
+  if (decision.startsWith('tool ') || decision === 'final model' || decision === 'final exit' || decision === 'final bare') {
+    return 'clean'
+  }
+  return 'touched'
 }
 
 /** One-line preview: the mount summary, the routing call, or the answer text. */
@@ -113,7 +109,9 @@ function previewOf(row: Row): string {
     const mount = mountOf(record)
     const parts: string[] = []
     if (mount.cardId !== undefined && mount.cardId !== '') parts.push(mount.cardId)
-    if (mount.stateId !== undefined) parts.push(`state ${mount.stateId.slice(0, 12)}…`)
+    if (mount.stateId !== undefined) {
+      parts.push(`state ${mount.stateId.length > 12 ? `${mount.stateId.slice(0, 12)}…` : mount.stateId}`)
+    }
     if (mount.adapterId !== undefined) parts.push(`adapter ${mount.adapterId}${mount.adapterScale === undefined ? '' : `@${mount.adapterScale}`}`)
     if (mount.trigger !== undefined) parts.push(TRIGGER_LABEL[mount.trigger] ?? mount.trigger)
     return parts.length === 0 ? '未挂载，走裸基模' : parts.join(' · ')
@@ -166,7 +164,7 @@ function TokenBar(props: {
   return (
     <div className="rl-axes">
       <div className="rl-axis-row">
-        <span className="rl-axis-label">输入</span>
+        <span className="rl-axis-label">请求</span>
         <span className="rl-bar">
           {segments.map(({ row, percent }) => {
             const tone = toneOf(row)
@@ -190,7 +188,7 @@ function TokenBar(props: {
         <span className="rl-axis-value">{props.rows.at(-1)?.record.model ?? '—'}</span>
       </div>
       <div className="rl-axis-row rl-axis-meta">
-        <span className="rl-axis-label">工具</span>
+        <span className="rl-axis-label">总计</span>
         <span className="rl-axis-value">{totalTokens > 0 ? `${totalTokens.toLocaleString()} token 总计` : '尚未记录 token'}</span>
       </div>
     </div>
@@ -268,28 +266,47 @@ function Inspector(props: { row: Row; onClose: () => void }) {
 export function RwkvMountTraceView(props: { session: string }) {
   const [body, setBody] = useState<TraceBody | undefined>(undefined)
   const [error, setError] = useState<string | undefined>(undefined)
-  const [selected, setSelected] = useState<number | undefined>(undefined)
+  const [selected, setSelected] = useState<string | undefined>(undefined)
   const [onlyTouched, setOnlyTouched] = useState(false)
 
   useEffect(() => {
+    setBody(undefined)
+    setError(undefined)
+    setSelected(undefined)
+    setOnlyTouched(false)
+    if (props.session.trim() === '') return
     let stopped = false
     let timer: ReturnType<typeof setTimeout> | undefined
+    let controller: AbortController | undefined
     let first = true
     const load = async () => {
       // The first load always runs; polling pauses while the panel is hidden.
-      if (first || document.visibilityState === 'visible') {
+      const visible = typeof document === 'undefined' || document.visibilityState === 'visible'
+      if (first || visible) {
         first = false
+        controller = new AbortController()
         try {
-          const response = await fetch(`${TRACES_ROUTE}/${encodeURIComponent(props.session)}`, { headers: { accept: 'application/json' } })
-          const payload = await response.json() as TraceBody & { error?: string }
+          const response = await fetch(`${TRACES_ROUTE}/${encodeURIComponent(props.session)}`, {
+            headers: { accept: 'application/json' },
+            signal: controller.signal,
+          })
+          let payload: (TraceBody & { error?: string }) | undefined
+          try {
+            payload = await response.json() as TraceBody & { error?: string }
+          } catch {
+            // Non-JSON error page.
+          }
           if (stopped) return
-          if (!response.ok || payload.error !== undefined) setError(payload.error ?? `HTTP ${response.status}`)
-          else {
+          if (!response.ok || payload === undefined || payload.error !== undefined) {
+            setError(payload?.error ?? `HTTP ${response.status}`)
+          } else {
             setBody(payload)
             setError(undefined)
           }
         } catch (cause) {
-          if (!stopped) setError(cause instanceof Error ? cause.message : String(cause))
+          if (!stopped && !controller.signal.aborted) {
+            setError(cause instanceof Error ? cause.message : String(cause))
+          }
         }
       }
       if (!stopped) timer = setTimeout(() => { void load() }, POLL_MS)
@@ -297,24 +314,31 @@ export function RwkvMountTraceView(props: { session: string }) {
     void load()
     return () => {
       stopped = true
+      controller?.abort()
       if (timer !== undefined) clearTimeout(timer)
     }
   }, [props.session])
 
   const rows = useMemo(() => rowsOf(body?.records ?? []), [body])
   const shown = onlyTouched ? rows.filter(row => toneOf(row) === 'touched' || toneOf(row) === 'error') : rows
+  const rowKey = (row: Row, index: number) => `${row.request}-${row.kind}-${row.record.at ?? ''}-${index}`
   const routed = rows.filter(row => row.kind === 'route')
-  const handled = routed.filter(row => row.record.outcome === 'run').length
   const mounts = rows.filter(row => row.kind === 'mount')
+  const handled = mounts.filter(row => {
+    const m = mountOf(row.record)
+    return m.via === 'model' && ((m.cardId !== undefined && m.cardId !== '') || m.stateId !== undefined || m.adapterId !== undefined)
+  }).length
   const current = mounts.at(-1)
   const currentCard = current === undefined ? undefined : mountOf(current.record).cardId
-  const selectedRow = selected === undefined ? undefined : shown[selected]
+  const selectedRow = selected === undefined ? undefined : shown.find((row, index) => rowKey(row, index) === selected)
 
-  if (error !== undefined) return <div className="rl-root"><p className="rl-notice rwkv-error">读取轨迹失败：{error}</p></div>
+  if (props.session.trim() === '') return <div className="rl-root"><p className="rl-empty">未选择会话。</p></div>
+  if (error !== undefined && body === undefined) return <div className="rl-root"><p className="rl-notice rwkv-error">读取轨迹失败：{error}</p></div>
   if (body === undefined) return <div className="rl-root"><p className="rl-empty">加载中…</p></div>
   if (rows.length === 0) {
     return (
       <div className="rl-root">
+        {error !== undefined ? <p className="rl-notice rwkv-error">刷新失败（已保留旧数据）：{error}</p> : null}
         <p className="rl-empty">
           这个会话还没有记录。发一条消息后，这里会显示每次请求的路由选择、挂载结果和执行产出。
         </p>
@@ -337,25 +361,27 @@ export function RwkvMountTraceView(props: { session: string }) {
         </span>
       </div>
       <TokenBar
-        rows={rows}
+        rows={onlyTouched ? shown : rows}
         selectedRequest={selectedRow?.request}
         onPick={request => {
           const index = shown.findIndex(row => row.request === request && (row.kind === 'answer' || row.kind === 'internal'))
-          if (index >= 0) setSelected(index)
+          if (index >= 0) setSelected(rowKey(shown[index]!, index))
         }}
       />
+      {error !== undefined ? <p className="rl-notice rwkv-error">刷新失败（显示上次数据）：{error}</p> : null}
       {body.recording === false ? <p className="rl-notice">轨迹只在内存里，DSH 重启后清空。</p> : null}
       <div className={`rl-body${selectedRow === undefined ? '' : ' rl-body-open'}`}>
         <div className="rl-ledger">
           {shown.map((row, index) => {
+            const key = rowKey(row, index)
             const tone = toneOf(row)
             const first = index === 0 || shown[index - 1]!.request !== row.request
             return (
               <button
-                key={index}
+                key={key}
                 type="button"
-                className={`rl-row${first ? ' rl-row-first' : ''}${selected === index ? ' rl-row-selected' : ''}`}
-                onClick={() => setSelected(current => current === index ? undefined : index)}
+                className={`rl-row${first ? ' rl-row-first' : ''}${selected === key ? ' rl-row-selected' : ''}`}
+                onClick={() => setSelected(currentKey => currentKey === key ? undefined : key)}
               >
                 <span className="rl-row-ordinal">{first ? `#${row.request + 1}` : ''}</span>
                 <span className={`rl-tag rl-tone-${tone}`}>{KIND_TAG[row.kind]}</span>

@@ -1,9 +1,16 @@
 // Server address helpers shared by the settings page and its tests.
 
 export function isHttpUrl(value: string): boolean {
+  const trimmed = value.trim()
+  if (trimmed === '' || /^https?:\/\/\//i.test(trimmed)) return false
   try {
-    const url = new URL(value.trim())
-    return (url.protocol === 'http:' || url.protocol === 'https:') && url.hostname !== ''
+    const url = new URL(trimmed)
+    return (url.protocol === 'http:' || url.protocol === 'https:')
+      && url.hostname !== ''
+      && url.username === ''
+      && url.password === ''
+      && url.search === ''
+      && url.hash === ''
   } catch {
     return false
   }
@@ -15,6 +22,6 @@ export function isHttpUrl(value: string): boolean {
  */
 export function normalizeBaseURL(value: string): string {
   const trimmed = value.trim()
-  if (trimmed === '' || /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) return trimmed
+  if (trimmed === '' || trimmed.startsWith('//') || /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) return trimmed
   return `http://${trimmed}`
 }

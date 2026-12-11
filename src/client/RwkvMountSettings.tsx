@@ -8,10 +8,11 @@
 // write, close the editor out from under the user. The draft is saved once, by its
 // own button, and cancelled as a whole.
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Check, Field, NumberInput, SelectInput, TextInput } from './fields.tsx'
 import { Segment } from './Segment.tsx'
 import { DIRECTIVE_HELP } from '../core/directives.ts'
+import { isHttpUrl, normalizeBaseURL } from './url.ts'
 import type { ConfigFormLike, ConfigFormSnapshot } from './index.tsx'
 
 /** Mirrors `src/core/dispatch.ts`'s DEFAULT_ROUTE_POLICY. */
@@ -108,22 +109,6 @@ function cleanModel(model: ModelDraft): ModelDraft {
   return result as unknown as ModelDraft
 }
 
-function isHttpUrl(value: string): boolean {
-  try {
-    const url = new URL(value.trim())
-    return (url.protocol === 'http:' || url.protocol === 'https:') && url.hostname !== ''
-  } catch {
-    return false
-  }
-}
-
-/** Accepts a bare host:port and adds http://, matching what the server address field tolerates. */
-function normalizeBaseURL(value: string): string {
-  const trimmed = value.trim()
-  if (trimmed === '' || /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) return trimmed
-  return `http://${trimmed}`
-}
-
 function modelFailure(model: ModelDraft, others: readonly ModelDraft[]): string | undefined {
   if (!model.id.trim()) return '请填写模型 ID'
   if (!/^[A-Za-z0-9][\w.-]*$/.test(model.id.trim())) return '模型 ID 只能包含字母、数字、点、下划线和连字符'
@@ -144,46 +129,22 @@ interface CatalogSummary {
 
 const CATALOG_ROUTE = '/api/rwkv-mount/catalog'
 
-function CatalogStatus(props: { path: string }) {
-  const [summary, setSummary] = useState<CatalogSummary | undefined>(undefined)
-  const [failure, setFailure] = useState<string | undefined>(undefined)
-  const [busy, setBusy] = useState(false)
-
-  const load = useCallback(async () => {
-    if (props.path.trim() === '') {
-      setSummary(undefined)
-      setFailure(undefined)
-      return
-    }
-    setBusy(true)
-    try {
-      const response = await fetch(CATALOG_ROUTE, { headers: { accept: 'application/json' } })
-      const body = await response.json() as CatalogSummary & { error?: string }
-      if (!response.ok || body.error !== undefined) {
-        setFailure(body.error ?? `HTTP ${response.status}`)
-        setSummary(undefined)
-      } else {
-        setSummary(body)
-        setFailure(undefined)
-      }
-    } catch (error) {
-      setFailure(error instanceof Error ? error.message : String(error))
-      setSummary(undefined)
-    } finally {
-      setBusy(false)
-    }
-  }, [props.path])
-
-  useEffect(() => { void load() }, [load])
-
+function CatalogStatus(props: {
+  path: string
+  summary: CatalogSummary | undefined
+  failure: string | undefined
+  busy: boolean
+  onRefresh: () => void
+}) {
   if (props.path.trim() === '') {
     return (
       <p className="rwkv-hint">
         未配置能力目录。设置后，每条消息会先由基模判断该挂哪个能力，再把原始 prompt 交给挂载后的模型。
-        留空则所有请求都用模型里的兜底 state/adapter。
+        留空时，若配置了下方「固定挂载」或使用对话指令仍会生效；否则走模型兜底配置。
       </p>
     )
   }
+  const { summary, failure, busy } = props
   const ready = summary?.cards.filter(card => card.ready).length ?? 0
   const total = summary?.cards.length ?? 0
   return (
@@ -196,7 +157,7 @@ function CatalogStatus(props: { path: string }) {
               ? (busy ? '正在读取…' : '尚未读取')
               : `可挂载 ${ready} / ${total} 个能力`}
         </span>
-        <button type="button" className="rwkv-btn rwkv-secondary" disabled={busy} onClick={() => void load()}>
+        <button type="button" className="rwkv-btn rwkv-secondary" disabled={busy} onClick={props.onRefresh}>
           {busy ? '刷新中…' : '刷新状态'}
         </button>
       </div>
@@ -243,6 +204,8 @@ function ModelEditor(props: {
   const [draft, setDraft] = useState<ModelDraft>({ ...props.initial })
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | undefined>(undefined)
+  const mountedRef = useRef(true)
+  useEffect(() => () => { mountedRef.current = false }, [])
   const set = <K extends keyof ModelDraft>(key: K, value: ModelDraft[K]) => {
     setDraft(current => ({ ...current, [key]: value }))
     setFailure(undefined)
@@ -251,9 +214,16 @@ function ModelEditor(props: {
   const invalid = modelFailure(draft, props.others)
   const save = async () => {
     setBusy(true)
-    const ok = await props.onSave(cleanModel({ ...draft, baseURL: normalizeBaseURL(draft.baseURL) }))
-    setBusy(false)
-    if (!ok) setFailure('DSH 没有接受这份配置（校验失败，或配置已在别处修改），草稿已保留')
+    try {
+      const ok = await props.onSave(cleanModel({ ...draft, baseURL: normalizeBaseURL(draft.baseURL) }))
+      if (mountedRef.current && !ok) {
+        setFailure('DSH 没有接受这份配置（校验失败，或配置已在别处修改），草稿已保留')
+      }
+    } catch (error) {
+      if (mountedRef.current) setFailure(error instanceof Error ? error.message : String(error))
+    } finally {
+      if (mountedRef.current) setBusy(false)
+    }
   }
   return (
     <div className="rwkv-editor">
@@ -272,13 +242,13 @@ function ModelEditor(props: {
           <TextInput value={draft.baseURL} disabled={disabled} placeholder="127.0.0.1:8010" onChange={value => set('baseURL', value)} />
         </Field>
         <Field label="上游模型 ID" hint="/v1/models 里的 id">
-          <TextInput value={draft.model} disabled={disabled} placeholder="rwkv7-g1l-2.9b-…" onChange={value => set('model', value)} />
+          <TextInput value={draft.model} disabled={disabled} placeholder="rwkv7-g1m-2.9b-…" onChange={value => set('model', value)} />
         </Field>
         <Field label="服务密码" hint="服务端 --password 的值；没设就留空">
           <TextInput value={draft.apiKey} disabled={disabled} type="password" onChange={value => set('apiKey', value === '' ? undefined : value)} />
         </Field>
         <Field label="上下文窗口" hint="告诉 DSH 的窗口大小">
-          <NumberInput value={draft.contextWindow} disabled={disabled} placeholder="32768" onChange={value => set('contextWindow', value)} />
+          <NumberInput value={draft.contextWindow} disabled={disabled} integer min={1} placeholder="32768" onChange={value => set('contextWindow', value)} />
         </Field>
       </div>
       <p className="rwkv-hint">有 catalogPath 时，下面两项被能力卡取代；留空则始终用它们。</p>
@@ -291,10 +261,10 @@ function ModelEditor(props: {
         </Field>
       </div>
       {failure !== undefined ? <p className="rwkv-error">{failure}</p> : null}
-      {invalid !== undefined && draft.id.trim() !== '' ? <p className="rwkv-hint">{invalid}</p> : null}
+      {invalid !== undefined ? <p className="rwkv-hint">{invalid}</p> : null}
       <div className="rwkv-editor-actions">
         <button type="button" className="rwkv-btn rwkv-secondary" disabled={busy} onClick={props.onCancel}>取消</button>
-        <button type="button" className="rwkv-btn rwkv-primary" disabled={busy || invalid !== undefined} onClick={() => void save()}>
+        <button type="button" className="rwkv-btn rwkv-primary" disabled={disabled || invalid !== undefined} onClick={() => void save()}>
           {busy ? '保存中…' : '保存'}
         </button>
       </div>
@@ -319,7 +289,16 @@ function ModelCard(props: {
         <span className="rwkv-card-title">{model.name || model.id || '(未命名)'}</span>
         <span className="rwkv-card-meta">{model.baseURL}</span>
         <span className="rwkv-card-meta">{model.model || '(未填上游模型)'}</span>
-        <button type="button" className="rwkv-btn rwkv-secondary" onClick={() => setOpen(value => !value)}>
+        <button
+          type="button"
+          className="rwkv-btn rwkv-secondary"
+          onClick={() => {
+            setOpen(value => {
+              if (value) setRemoving(false)
+              return !value
+            })
+          }}
+        >
           {open ? '收起' : '编辑'}
         </button>
       </div>
@@ -330,10 +309,13 @@ function ModelCard(props: {
             others={props.others}
             disabled={props.disabled}
             isNew={false}
-            onCancel={() => setOpen(false)}
+            onCancel={() => { setOpen(false); setRemoving(false) }}
             onSave={async next => {
               const ok = await props.onSave(next)
-              if (ok) setOpen(false)
+              if (ok) {
+                setOpen(false)
+                setRemoving(false)
+              }
               return ok
             }}
           />
@@ -341,11 +323,11 @@ function ModelCard(props: {
             <div className="rwkv-editor-actions">
               <span className="rwkv-hint">删除 {model.id}？</span>
               <button type="button" className="rwkv-btn rwkv-secondary" onClick={() => setRemoving(false)}>取消</button>
-              <button type="button" className="rwkv-btn rwkv-danger" onClick={props.onRemove}>删除</button>
+              <button type="button" className="rwkv-btn rwkv-danger" disabled={props.disabled} onClick={props.onRemove}>删除</button>
             </div>
           ) : (
             <div className="rwkv-editor-actions">
-              <button type="button" className="rwkv-btn rwkv-danger" onClick={() => setRemoving(true)}>删除此模型</button>
+              <button type="button" className="rwkv-btn rwkv-danger" disabled={props.disabled} onClick={() => setRemoving(true)}>删除此模型</button>
             </div>
           )}
         </>
@@ -354,36 +336,74 @@ function ModelCard(props: {
   )
 }
 
-export function RwkvMountSettings(props: { form: ConfigFormLike; explain: (field: string, value: unknown) => Promise<string> }) {
-  const snapshot: ConfigFormSnapshot = useSyncExternalStore(
-    listener => props.form.subscribe(listener),
-    () => props.form.getSnapshot(),
-  )
+export function RwkvMountSettings(props: { form: ConfigFormLike; explain: (field: string, value: unknown, revision: number | undefined) => Promise<string> }) {
+  const subscribe = useCallback((listener: () => void) => props.form.subscribe(listener), [props.form])
+  const getSnapshot = useCallback(() => props.form.getSnapshot(), [props.form])
+  const snapshot: ConfigFormSnapshot = useSyncExternalStore(subscribe, getSnapshot)
   const config = normalize(snapshot.value)
   const [error, setError] = useState<string | undefined>(undefined)
   const [adding, setAdding] = useState<ModelDraft | undefined>(undefined)
-  // The server's state/adapter ids, so the fixed-mount fields can offer them
-  // rather than making the user read `/v1/state/list` by hand.
-  const [inventory, setInventory] = useState<CatalogSummary | undefined>(undefined)
+  // Single shared fetch of `/api/rwkv-mount/catalog` feeding both the catalog
+  // status list and the fixed-mount datalist options (even when catalogPath is empty).
+  const [catalogSummary, setCatalogSummary] = useState<CatalogSummary | undefined>(undefined)
+  const [catalogFailure, setCatalogFailure] = useState<string | undefined>(undefined)
+  const [catalogBusy, setCatalogBusy] = useState(false)
+  const [refreshTick, setRefreshTick] = useState(0)
+  const modelsKey = useMemo(
+    () => JSON.stringify(config.models.map(m => [m.id, m.baseURL, m.apiKey ?? ''])),
+    [config.models],
+  )
   useEffect(() => {
-    let stopped = false
-    fetch(CATALOG_ROUTE, { headers: { accept: 'application/json' } })
-      .then(response => response.json() as Promise<CatalogSummary & { error?: string }>)
-      .then(body => { if (!stopped && body.error === undefined) setInventory(body) })
-      .catch(() => {
-        // The catalog panel reports the failure; this list is a convenience only.
-      })
-    return () => { stopped = true }
-  }, [config.catalogPath])
+    const controller = new AbortController()
+    let active = true
+    const run = async () => {
+      setCatalogBusy(true)
+      try {
+        const response = await fetch(CATALOG_ROUTE, {
+          headers: { accept: 'application/json' },
+          signal: controller.signal,
+        })
+        let body: (CatalogSummary & { error?: string }) | undefined
+        try {
+          body = await response.json() as CatalogSummary & { error?: string }
+        } catch {
+          // Non-JSON error body (e.g. reverse proxy 502 HTML).
+        }
+        if (!active) return
+        if (!response.ok || body === undefined) {
+          setCatalogFailure(body?.error ?? `HTTP ${response.status}`)
+          setCatalogSummary(undefined)
+        } else if (body.error !== undefined) {
+          setCatalogFailure(body.error)
+          setCatalogSummary(body)
+        } else {
+          setCatalogSummary(body)
+          setCatalogFailure(undefined)
+        }
+      } catch (cause) {
+        if (!active || controller.signal.aborted) return
+        setCatalogFailure(cause instanceof Error ? cause.message : String(cause))
+        setCatalogSummary(undefined)
+      } finally {
+        if (active) setCatalogBusy(false)
+      }
+    }
+    void run()
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [config.catalogPath, modelsKey, refreshTick])
 
   /** Writes one field immediately and surfaces the Host's refusal reason. */
   const write = useCallback(async (field: keyof Settings, value: unknown) => {
     setError(undefined)
+    const attemptedRevision = props.form.getSnapshot().revision
     const accepted = value === undefined || value === ''
       ? await props.form.unset(field)
       : await props.form.set(field, value)
     if (accepted) return true
-    const reason = await props.explain(field, value)
+    const reason = await props.explain(field, value, attemptedRevision)
     setError(`保存 ${String(field)} 被拒绝${reason === '' ? '' : `：${reason}`}`)
     return false
   }, [props.form, props.explain])
@@ -412,7 +432,7 @@ export function RwkvMountSettings(props: { form: ConfigFormLike; explain: (field
       <ul className="rwkv-cards">
         {config.models.map((model, index) => (
           <ModelCard
-            key={`${model.id}-${index}`}
+            key={model.id || String(index)}
             model={model}
             others={config.models.filter((_, at) => at !== index)}
             disabled={disabled}
@@ -446,7 +466,13 @@ export function RwkvMountSettings(props: { form: ConfigFormLike; explain: (field
       <Field label="catalogPath" wide hint="能力卡片 JSON 的绝对路径。留空则不做路由。">
         <TextInput value={config.catalogPath} disabled={disabled} onChange={value => void write('catalogPath', value)} placeholder="/path/to/capabilities.json" />
       </Field>
-      <CatalogStatus path={config.catalogPath} />
+      <CatalogStatus
+        path={config.catalogPath}
+        summary={catalogSummary}
+        failure={catalogFailure}
+        busy={catalogBusy}
+        onRefresh={() => setRefreshTick(tick => tick + 1)}
+      />
 
       <h3 className="rwkv-subtitle">固定挂载</h3>
       <p className="rwkv-hint">
@@ -456,14 +482,14 @@ export function RwkvMountSettings(props: { form: ConfigFormLike; explain: (field
       <div className="rwkv-grid">
         <Field label="固定 state ID" hint="留空 = 不固定；输入框会列出服务器上已有的">
           <TextInput value={config.fixedStateId} disabled={disabled} list="rwkv-mount-states" onChange={value => void write('fixedStateId', value)} placeholder="选择或填写" />
-          <datalist id="rwkv-mount-states">{(inventory?.stateIds ?? []).map(id => <option key={id} value={id} />)}</datalist>
+          <datalist id="rwkv-mount-states">{(catalogSummary?.stateIds ?? []).map(id => <option key={id} value={id} />)}</datalist>
         </Field>
         <Field label="固定 adapter ID" hint="留空 = 不固定；输入框会列出服务器上已有的">
           <TextInput value={config.fixedAdapterId} disabled={disabled} list="rwkv-mount-adapters" onChange={value => void write('fixedAdapterId', value)} placeholder="选择或填写" />
-          <datalist id="rwkv-mount-adapters">{(inventory?.adapterIds ?? []).map(id => <option key={id} value={id} />)}</datalist>
+          <datalist id="rwkv-mount-adapters">{(catalogSummary?.adapterIds ?? []).map(id => <option key={id} value={id} />)}</datalist>
         </Field>
         <Field label="adapter 缩放" hint="只在填了 adapter 时生效">
-          <NumberInput value={config.fixedAdapterScale} disabled={disabled} onChange={value => void write('fixedAdapterScale', value ?? 1)} />
+          <NumberInput value={config.fixedAdapterScale} disabled={disabled} min={0} onChange={value => void write('fixedAdapterScale', value ?? 1)} />
         </Field>
       </div>
 
@@ -486,10 +512,10 @@ export function RwkvMountSettings(props: { form: ConfigFormLike; explain: (field
       <Check checked={config.routeOnTopicShift} disabled={disabled} label="检测到换话题时重新判断" onChange={value => void write('routeOnTopicShift', value)} />
       <div className="rwkv-grid">
         <Field label="换话题阈值" hint="相似度低于此值算换话题；越大越容易重新判断">
-          <NumberInput value={config.topicShiftThreshold} disabled={disabled} onChange={value => void write('topicShiftThreshold', value ?? DEFAULT_TOPIC_SHIFT_THRESHOLD)} />
+          <NumberInput value={config.topicShiftThreshold} disabled={disabled} min={0} onChange={value => void write('topicShiftThreshold', value ?? DEFAULT_TOPIC_SHIFT_THRESHOLD)} />
         </Field>
         <Field label="每 N 条消息重新判断" hint="0 表示不按条数刷新">
-          <NumberInput value={config.refreshEveryMessages} disabled={disabled} onChange={value => void write('refreshEveryMessages', value ?? 0)} />
+          <NumberInput value={config.refreshEveryMessages} disabled={disabled} integer min={0} onChange={value => void write('refreshEveryMessages', value ?? 0)} />
         </Field>
       </div>
 
@@ -505,7 +531,7 @@ export function RwkvMountSettings(props: { form: ConfigFormLike; explain: (field
       </div>
 
       <h3 className="rwkv-subtitle">执行阶段</h3>
-      <Field label="思考模式" hint="full 让 prompt 以 Assistant: <think 结尾">
+      <Field asGroup label="思考模式" hint="full 让 prompt 以 Assistant: <think 结尾">
         <Segment
           value={config.thinking}
           disabled={disabled}
@@ -516,19 +542,19 @@ export function RwkvMountSettings(props: { form: ConfigFormLike; explain: (field
       <Check checked={config.historyEmptyThink} disabled={disabled} label="历史步骤不带思考（空 <think></think>）" onChange={value => void write('historyEmptyThink', value)} />
       <div className="rwkv-grid">
         <Field label="每轮最多步数" hint="超过后撤掉工具强制收尾">
-          <NumberInput value={config.maxSteps} disabled={disabled} onChange={value => void write('maxSteps', value ?? DEFAULTS.maxSteps)} />
+          <NumberInput value={config.maxSteps} disabled={disabled} integer min={1} onChange={value => void write('maxSteps', value ?? DEFAULTS.maxSteps)} />
         </Field>
         <Field label="连续失败封禁">
-          <NumberInput value={config.maxConsecutiveFailures} disabled={disabled} onChange={value => void write('maxConsecutiveFailures', value ?? DEFAULTS.maxConsecutiveFailures)} />
+          <NumberInput value={config.maxConsecutiveFailures} disabled={disabled} integer min={0} onChange={value => void write('maxConsecutiveFailures', value ?? DEFAULTS.maxConsecutiveFailures)} />
         </Field>
         <Field label="格式重问次数">
-          <NumberInput value={config.protocolRetries} disabled={disabled} onChange={value => void write('protocolRetries', value ?? DEFAULTS.protocolRetries)} />
+          <NumberInput value={config.protocolRetries} disabled={disabled} integer min={0} onChange={value => void write('protocolRetries', value ?? DEFAULTS.protocolRetries)} />
         </Field>
         <Field label="决定阶段 token 上限">
-          <NumberInput value={config.decisionMaxTokens} disabled={disabled} onChange={value => void write('decisionMaxTokens', value ?? DEFAULTS.decisionMaxTokens)} />
+          <NumberInput value={config.decisionMaxTokens} disabled={disabled} integer min={1} onChange={value => void write('decisionMaxTokens', value ?? DEFAULTS.decisionMaxTokens)} />
         </Field>
         <Field label="作答阶段 token 上限">
-          <NumberInput value={config.answerMaxTokens} disabled={disabled} onChange={value => void write('answerMaxTokens', value ?? DEFAULTS.answerMaxTokens)} />
+          <NumberInput value={config.answerMaxTokens} disabled={disabled} integer min={1} onChange={value => void write('answerMaxTokens', value ?? DEFAULTS.answerMaxTokens)} />
         </Field>
       </div>
       <div className="rwkv-grid">

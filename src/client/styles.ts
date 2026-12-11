@@ -4,7 +4,7 @@
 // `rwkv-` prefix because this bundle injects plain CSS rather than a module.
 
 export const CSS = `
-.rwkv-section{display:flex;flex-direction:column;gap:12px;max-width:720px;color:var(--dsw-alias-label-primary)}
+.rwkv-section{container-type:inline-size;display:flex;flex-direction:column;gap:12px;max-width:720px;color:var(--dsw-alias-label-primary)}
 .rwkv-title{margin:0;font-size:16px;line-height:24px;font-weight:500;color:var(--dsw-alias-label-primary)}
 .rwkv-intro{margin:0;font-size:14px;line-height:22px;color:var(--dsw-alias-label-tertiary)}
 .rwkv-subtitle{margin:20px 0 0;font-size:14px;line-height:22px;font-weight:500;color:var(--dsw-alias-label-primary)}
@@ -20,8 +20,6 @@ textarea.rwkv-prose{font-family:inherit;font-size:14px;line-height:22px}
 .rwkv-card-head .rwkv-btn{margin-left:auto;flex:none}
 .rwkv-btn-primary{background:var(--dsw-alias-brand-primary-new-colorprimary-new-color,var(--dsw-static-blue-500,#3b82f6));color:#fff}
 .rwkv-btn-secondary{background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-primary);border:.5px solid var(--dsw-alias-border-l2)}
-.rwkv-btn-danger{background:transparent;color:var(--dsw-alias-label-danger,#f85149);border:.5px solid var(--dsw-alias-border-l2)}
-.rwkv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px 14px}
 .rwkv-card{border:.5px solid var(--dsw-alias-settings-card-stroke);background:var(--dsw-alias-settings-card-fill);border-radius:var(--dsw-radius-xl);padding:12px 14px;display:flex;flex-direction:column;gap:12px}
 .rwkv-head{display:flex;align-items:center;gap:10px;min-height:28px}
 .rwkv-identity{display:inline-flex;align-items:center;gap:6px;flex:none;max-width:60%}
@@ -37,6 +35,7 @@ textarea.rwkv-prose{font-family:inherit;font-size:14px;line-height:22px}
 .rwkv-secondary{border:.5px solid var(--dsw-alias-border-l3);background:transparent;color:var(--dsw-alias-label-primary)}
 .rwkv-secondary:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-solid)}
 .rwkv-small{height:28px;padding:0 10px;border-radius:var(--dsw-radius-sm);font-size:12px;line-height:18px}
+.rwkv-danger{border:.5px solid var(--dsw-alias-border-l3);background:transparent;color:var(--dsw-alias-state-error-primary,#f85149)}
 .rwkv-danger:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover-danger);color:var(--dsw-alias-state-error-primary)}
 .rwkv-link{box-sizing:border-box;display:inline-flex;align-items:center;height:28px;padding:0 10px;border:none;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:12px;line-height:18px;cursor:pointer}
 .rwkv-link:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}
@@ -100,7 +99,6 @@ button.rwkv-option{cursor:pointer;padding-right:10px}
 .rwkv-dir .rwkv-btn{flex:none;white-space:nowrap}
 .rwkv-session-meta{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
 .rwkv-block-head .rwkv-actions .rwkv-btn{white-space:nowrap}
-.rwkv-actions{display:inline-flex;gap:6px;align-items:center}
 .rwkv-stats{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:var(--dsw-radius-lg);background:var(--dsw-alias-bg-module-platform)}
 .rwkv-stats-head{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline}
 .rwkv-stat{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
@@ -116,7 +114,7 @@ button.rwkv-option{cursor:pointer;padding-right:10px}
 .rwkv-session-body{display:flex;flex-direction:column;gap:8px;padding:8px 0 4px}
 .rwkv-session-body .rl-ledger{height:340px;border:.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md)}
 /* RWKV trace ledger, after DSH's Trajectory view (ui-trajectory TrajectoryTable / Toolbar). */
-.rl-root{isolation:isolate;display:flex;flex-direction:column;height:100%;min-height:0;width:100%;box-sizing:border-box;overflow:hidden;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1)}
+.rl-root{--rl-bottom:calc(var(--dsh-composer-height,152px) + 16px);isolation:isolate;display:flex;flex-direction:column;height:100%;min-height:0;width:100%;box-sizing:border-box;overflow:hidden;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1)}
 .rl-toolbar{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;box-sizing:border-box;min-height:32px;padding:4px 6px;border-bottom:.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1)}
 .rl-toggles{display:flex;flex-wrap:wrap;align-items:center;gap:2px}
 .rl-toggle{display:inline-flex;align-items:center;height:20px;padding:0 7px;gap:4px;border:0;border-radius:var(--dsw-radius-sm);color:var(--dsw-alias-label-tertiary);background:transparent;cursor:pointer;font:var(--dsw-font-xxs-12)}
@@ -124,7 +122,6 @@ button.rwkv-option{cursor:pointer;padding-right:10px}
 .rl-summary{margin-left:auto;padding-right:4px;font:var(--dsw-font-xxs-12);color:var(--dsw-alias-label-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rl-notice{flex:none;margin:0;padding:6px 12px;font:var(--dsw-font-xxs-12);color:var(--dsw-alias-label-tertiary);border-bottom:.5px solid var(--dsw-alias-border-l1)}
 .rl-ledger{position:relative;flex:1;min-height:0;overflow:hidden;display:flex}
-.rl-root .rl-ledger{--rl-bottom:calc(var(--dsh-composer-height,152px) + 16px)}
 .rl-scroll{flex:1;min-width:0;overflow-y:auto;overflow-x:hidden;padding-bottom:var(--rl-bottom,0px)}
 .rl-table{width:100%;table-layout:fixed;border-spacing:0;color:var(--dsw-alias-label-primary);font:var(--dsw-font-xxs-12)}
 .rl-event-col{width:96px}
