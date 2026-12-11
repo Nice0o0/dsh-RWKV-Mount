@@ -11,7 +11,7 @@
 // respected), which keeps memory flat over 1.9 GB.
 //
 //   node scripts/build-tables-from-wikitables.ts \
-//     --input G:/datasets/wikitables/tables.json.gz \
+//     --input /path/to/wikitables/tables.json.gz \
 //     --out data/tables-real.jsonl --limit 20000
 
 import { createReadStream, mkdirSync, writeFileSync } from 'node:fs'
@@ -184,7 +184,7 @@ function render(table: Table): Rendered | undefined {
   } else {
     conclusion = `${body.length} rows are listed under ${headerFinal[labelIndex >= 0 ? labelIndex : 0]}.`
   }
-  return { tsv, markdown: `${markdown}\n\n${conclusion}`, rows: body.length, cols: width, header: headerFinal }
+  return { tsv, markdown: `${markdown}\n\n${conclusion}`, rows: body.length, cols: headerFinal.length, header: headerFinal }
 }
 
 const PROMPTS = [
@@ -195,14 +195,15 @@ const PROMPTS = [
 
 /** Yields the top-level objects of a JSON array without loading the array. */
 async function* topLevelObjects(stream: AsyncIterable<Buffer>): AsyncGenerator<string> {
+  const decoder = new TextDecoder('utf-8')
   let depth = 0
   let inString = false
   let escaped = false
   let started = false
   let buffer = ''
-  for await (const chunk of stream) {
-    for (let index = 0; index < chunk.length; index++) {
-      const char = String.fromCharCode(chunk[index]!)
+  const scan = function* (text: string): Generator<string> {
+    for (let index = 0; index < text.length; index++) {
+      const char = text[index]!
       if (!started) {
         if (char === '{') {
           started = true
@@ -236,6 +237,11 @@ async function* topLevelObjects(stream: AsyncIterable<Buffer>): AsyncGenerator<s
       }
     }
   }
+  for await (const chunk of stream) {
+    yield* scan(decoder.decode(chunk, { stream: true }))
+  }
+  const tail = decoder.decode()
+  if (tail !== '') yield* scan(tail)
 }
 
 const lines: string[] = []
@@ -243,7 +249,8 @@ const rejections = new Map<string, number>()
 let seen = 0
 let kept = 0
 
-const source = createReadStream(values.input).pipe(createGunzip())
+const rawStream = createReadStream(values.input)
+const source = values.input.endsWith('.gz') ? rawStream.pipe(createGunzip()) : rawStream
 for await (const raw of topLevelObjects(source)) {
   seen++
   let table: Table

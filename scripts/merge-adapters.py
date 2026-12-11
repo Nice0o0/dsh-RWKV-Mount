@@ -25,7 +25,7 @@ Two constraints the engine enforces, both learned the hard way:
     every D in target order). Keeping either input's value fails the same check.
 
   python -I merge-adapters.py \
-      --out models/neko-svg.pth --weights 0.6 0.4 \
+      --out models/neko-svg.pth --weights 0.6,0.4 \
       models/neko-adapter-g1m.pth models/svg-adapter-g1m.pth
 
 The weights scale each input's D before summing, so 0.6/0.4 keeps 60% of the
@@ -44,9 +44,17 @@ import torch
 
 # Sibling module: the converter owns both the digest rule and the PTH writer,
 # and duplicating either here would drift from what the engine accepts.
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..',
-                                'rwkv-peft-work'))
-from peft2lightning import jsoncpp_compact, write_adapter_pth  # noqa: E402
+_peft_work = os.environ.get(
+    'RWKV_PEFT_WORK',
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'rwkv-peft-work'),
+)
+sys.path.insert(0, _peft_work)
+try:
+    from peft2lightning import jsoncpp_compact, write_adapter_pth  # noqa: E402
+except ModuleNotFoundError as exc:
+    raise SystemExit(
+        f"peft2lightning.py not found in {_peft_work}; set RWKV_PEFT_WORK to the directory containing peft2lightning.py"
+    ) from exc
 
 
 def load(path: str):

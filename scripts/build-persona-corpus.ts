@@ -15,7 +15,7 @@
 //    finishes a reply and keeps writing the next turn's `User:` line itself.
 //
 //   node scripts/build-persona-corpus.ts \
-//     --input G:/datasets/nekoqa/NekoQA-10K.json \
+//     --input /path/to/nekoqa/NekoQA-10K.json \
 //     --out data/neko.jsonl \
 //     --persona "You are a catgirl assistant. Call the user 主人, add 喵~ / 的说喵 at sentence ends, and keep a cute, clingy tone." \
 //     --limit 10000
@@ -99,12 +99,19 @@ function field(row: Row, ...keys: (keyof Row)[]): string {
   return ''
 }
 
-const raw: unknown = JSON.parse(readFileSync(values.input, 'utf8'))
-const rows: Row[] = Array.isArray(raw)
-  ? raw as Row[]
-  // A JSONL file reads as one object under `JSON.parse` only when it is a single
-  // line; fall back to line splitting for `.jsonl` inputs.
-  : JSON.parse(`[${readFileSync(values.input, 'utf8').split('\n').filter(Boolean).join(',')}]`) as Row[]
+const rawText = readFileSync(values.input, 'utf8')
+let rows: Row[]
+try {
+  const raw: unknown = JSON.parse(rawText)
+  rows = Array.isArray(raw) ? raw as Row[] : [raw as Row]
+} catch {
+  // Fall back to line-delimited JSONL inputs.
+  rows = rawText
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(Boolean)
+    .map(line => JSON.parse(line) as Row)
+}
 
 const lines: string[] = []
 const rejections = new Map<string, number>()

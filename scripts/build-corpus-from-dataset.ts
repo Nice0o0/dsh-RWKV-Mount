@@ -18,7 +18,7 @@
 // uses, so the trained bytes match the inference bytes.
 //
 //   node scripts/build-corpus-from-dataset.ts \
-//     --input G:/datasets/svgrepo/MIT.jsonl.zst \
+//     --input /path/to/svgrepo/MIT.jsonl.zst \
 //     --out data/svg-real.jsonl --limit 20000
 
 import { createReadStream, mkdirSync, writeFileSync } from 'node:fs'
@@ -183,7 +183,7 @@ for await (const line of openLines(values.input)) {
     continue
   }
   const template = TEMPLATES[kept % TEMPLATES.length]!
-  const user = template.replace('{title}', title)
+  const user = template.replace('{title}', () => title)
   const head = renderPrompt([
     { role: 'system', text: SYSTEM },
     { role: 'user', text: user },

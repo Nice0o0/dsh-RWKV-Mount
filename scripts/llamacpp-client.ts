@@ -6,7 +6,6 @@
 // "given this catalog, what would the base model pick?" — which is exactly the
 // part worth measuring before a GPU server is available.
 
-import { readCompletionStream } from '../src/backend/stream.ts'
 import { responseError, splitAtStop, LoopGuard, type GenerateRequest, type GenerateResult, type Generator } from '../src/backend/generator.ts'
 
 export interface LlamaCppConfig {
@@ -55,52 +54,61 @@ export class LlamaCppClient implements Generator {
     let stop: string | undefined
     const decoder = new TextDecoder()
     let buffer = ''
-    for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-      buffer += decoder.decode(chunk, { stream: true })
-      let newline: number
-      while ((newline = buffer.indexOf('\n')) >= 0) {
-        const line = buffer.slice(0, newline).trim()
-        buffer = buffer.slice(newline + 1)
-        if (!line.startsWith('data:')) continue
-        const data = line.slice(5).trim()
-        if (data === '[DONE]') {
-          finish = 'stop'
-          continue
-        }
-        let parsed: { content?: string; stop?: boolean }
-        try {
-          parsed = JSON.parse(data) as { content?: string; stop?: boolean }
-        } catch {
-          continue
-        }
-        if (typeof parsed.content === 'string' && parsed.content !== '') {
-          state.pending += parsed.content
-          const split = splitAtStop(state.pending, stops)
-          state.pending = split.tail
-          if (split.safe !== '') {
-            state.text += split.safe
-            onDelta?.(split.safe)
-          }
-          if (split.stop !== undefined) {
-            stop = split.stop
+    let stoppedEarly = false
+    try {
+      for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+        buffer += decoder.decode(chunk, { stream: true })
+        let newline: number
+        while ((newline = buffer.indexOf('\n')) >= 0) {
+          const line = buffer.slice(0, newline).trim()
+          buffer = buffer.slice(newline + 1)
+          if (!line.startsWith('data:')) continue
+          const data = line.slice(5).trim()
+          if (data === '[DONE]') {
             finish = 'stop'
-            break
+            continue
           }
-          if (state.guard?.write(split.safe) === true) {
-            finish = 'length'
-            break
+          let parsed: { content?: string; stop?: boolean }
+          try {
+            parsed = JSON.parse(data) as { content?: string; stop?: boolean }
+          } catch {
+            continue
           }
+          if (typeof parsed.content === 'string' && parsed.content !== '') {
+            state.pending += parsed.content
+            const split = splitAtStop(state.pending, stops)
+            state.pending = split.tail
+            if (split.safe !== '') {
+              state.text += split.safe
+              onDelta?.(split.safe)
+            }
+            if (split.stop !== undefined) {
+              stop = split.stop
+              finish = 'stop'
+              stoppedEarly = true
+              controller.abort()
+              break
+            }
+            if (state.guard?.write(split.safe) === true) {
+              finish = 'length'
+              stoppedEarly = true
+              controller.abort()
+              break
+            }
+          }
+          if (parsed.stop === true) finish = finish === 'unknown' ? 'stop' : finish
         }
-        if (parsed.stop === true) finish = finish === 'unknown' ? 'stop' : finish
+        if (stoppedEarly) break
       }
-      if (finish === 'stop' || finish === 'length') break
+      if (!stoppedEarly) decoder.decode()
+    } catch (error) {
+      if (!stoppedEarly && !request.signal?.aborted) throw error
+      if (request.signal?.aborted && !stoppedEarly) return { text: '', finish: 'cancelled' }
     }
-    if (state.pending !== '') {
+    if (!stoppedEarly && state.pending !== '') {
       state.text += state.pending
       onDelta?.(state.pending)
     }
     return { text: state.text, finish: finish === 'unknown' ? 'stop' : finish, ...stop === undefined ? {} : { stop } }
   }
 }
-
-export { readCompletionStream }

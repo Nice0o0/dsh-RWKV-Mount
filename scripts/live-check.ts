@@ -5,9 +5,7 @@
 // request must produce a different shape of answer with different mounts, and
 // the trace must name what was mounted.
 //
-//   node scripts/live-check.ts <baseURL> <model-id> --state <id> --adapter <id>
-//   node scripts/live-check.ts http://127.0.0.1:8010 m \
-//     --state state-final-01a2... --state-cards data/live-cards.json
+//   node scripts/live-check.ts <baseURL> <model-id> --catalog models/capabilities.json [--task text] [--password pw] [--dump-cards out.json]
 
 import { writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
@@ -88,7 +86,7 @@ async function run(label: string, sessionState = {}): Promise<{ state?: string; 
 
 const base = await run('route with the full catalog')
 
-// Force each mount directly to prove the mount, not the router, changes output.
+// Force each mount directly via directive to prove the mount, not the router, changes output.
 console.log('\n=== forced mounts (router bypassed) ===')
 for (const card of cards) {
   const forced = await mountedStep({
@@ -96,18 +94,11 @@ for (const card of cards) {
     task,
     tools: [],
     config,
-    generator: {
-      generate: (request, onDelta) => generator.generate({
-        ...request,
-        mount: {
-          ...card.mount.stateId === undefined ? {} : { stateId: card.mount.stateId },
-          ...card.mount.adapterId === undefined ? {} : { adapterId: card.mount.adapterId },
-        },
-      }, onDelta),
-    },
+    generator,
     cards,
     inventory,
     sessionState: {},
+    directive: { none: false, cardId: card.id },
   })
   const text = forced.decision.type === 'final' ? forced.decision.text : '[tool]'
   console.log(`\n--- forced ${card.id} ---`)

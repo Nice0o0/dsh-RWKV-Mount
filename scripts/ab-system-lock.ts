@@ -164,7 +164,8 @@ async function generate(
       stream: false,
       chunk_size: 1,
       stop: ['\u0000', '\n\nUser:', '\nUser:'],
-      ...mount,
+      ...mount.stateId ? { state_id: mount.stateId } : {},
+      ...mount.adapterId ? { adapter_id: mount.adapterId } : {},
     }),
   })
   if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 160)}`)

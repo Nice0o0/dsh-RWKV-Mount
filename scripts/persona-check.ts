@@ -11,7 +11,7 @@
 // A mount that maxes persona and ignores the question is a failure mode worth
 // catching: it means the adapters overrode the model instead of colouring it.
 //
-//   node scripts/persona-check.ts --state <id> --adapter <id> --scale 1
+//   node scripts/persona-check.ts --state <id> --adapter <id> --scales 1
 //   node scripts/persona-check.ts --adapter neko --scales 0.3,1
 
 import { parseArgs } from 'node:util'

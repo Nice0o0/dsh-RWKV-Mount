@@ -46,14 +46,24 @@ import zipfile
 
 import torch
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..',
-                                'rwkv-peft-work'))
-from peft2lightning import jsoncpp_compact, write_adapter_pth  # noqa: E402
+_peft_work = os.environ.get(
+    'RWKV_PEFT_WORK',
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'rwkv-peft-work'),
+)
+sys.path.insert(0, _peft_work)
+try:
+    from peft2lightning import jsoncpp_compact, write_adapter_pth  # noqa: E402
+except ModuleNotFoundError as exc:
+    raise SystemExit(
+        f"peft2lightning.py not found in {_peft_work}; set RWKV_PEFT_WORK to the directory containing peft2lightning.py"
+    ) from exc
 
 
 def load(path):
     with zipfile.ZipFile(path) as z:
         names = [n for n in z.namelist() if n.endswith('/miss.json')]
+        if not names:
+            raise SystemExit(f"{path}: no miss.json in archive")
         manifest = json.loads(z.read(names[0]))
     return manifest, torch.load(path, map_location='cpu', weights_only=False)
 
@@ -119,7 +129,7 @@ def rule_project(sds, manifest):
         try:
             coef = torch.linalg.lstsq(a, b).solution      # [rank1, rank2]
             b_perp = b - a @ coef
-        except Exception:
+        except RuntimeError:
             b_perp = b
         out[key] = torch.cat([a, b_perp], dim=1)
     m = dict(manifest)
@@ -144,13 +154,27 @@ def main() -> None:
     ap.add_argument('adapters', nargs='+')
     args = ap.parse_args()
 
+    if len(args.adapters) < 2:
+        raise SystemExit("need at least two adapters to merge")
+    if args.rule in ('layers', 'targets', 'project') and len(args.adapters) != 2:
+        raise SystemExit(f"--rule {args.rule} expects exactly 2 adapters, got {len(args.adapters)}")
+
     loaded = [(p, *load(p)) for p in args.adapters]
     first = loaded[0][1]
     for path, m, _ in loaded:
+        if m['rank'] != first['rank']:
+            raise SystemExit(f"{path}: rank {m['rank']} != {first['rank']}")
         if m['layout'] != first['layout']:
             raise SystemExit(f"{path}: layout {m['layout']} != {first['layout']}")
         if m['base_fingerprint'] != first['base_fingerprint']:
             raise SystemExit(f"{path}: trained on a different base")
+
+    key_sets = [set(sd) for _, _, sd in loaded]
+    if any(ks != key_sets[0] for ks in key_sets):
+        union = set().union(*key_sets)
+        gaps = {os.path.basename(p): sorted(union - ks)
+                for (p, _, _), ks in zip(loaded, key_sets) if union - ks}
+        raise SystemExit(f"adapters cover different targets: {gaps}")
 
     sds = [sd for _, _, sd in loaded]
     raw, manifest = RULES[args.rule](sds, first)

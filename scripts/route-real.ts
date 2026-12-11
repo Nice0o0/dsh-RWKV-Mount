@@ -10,62 +10,22 @@
  */
 
 import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 
+import { LightningClient } from '../src/backend/lightning.ts'
+import { DEFAULT_HARNESS, type HarnessConfig } from '../src/core/agent.ts'
 import { routeCapability } from '../src/core/router.ts'
 import { parseCardFile, resolveCatalog } from '../src/core/cards.ts'
-import type { Generator, GenerateRequest, GenerateResult } from '../src/backend/generator.ts'
 
 const argv = process.argv.slice(2)
 const flag = (name: string, fallback: string): string => {
   const i = argv.indexOf(`--${name}`)
   return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1]! : fallback
 }
-const MODEL = flag('model', 'rwkv7-g1l-7.2b-w8a16')
+const MODEL = flag('model', 'rwkv7-g1m-2.9b')
 const PORT = flag('port', '8010')
-const CATALOG = flag('catalog', 'G:/dsh-rwkv-esaygo/dsh-rwkv-mount/models/capabilities.json')
-
-/** Fake inventory: every id the catalog references, as the live server reports them. */
-
-/** Generator that sends the task in the user turn next to the plugin's System prompt. */
-function taskGenerator(task: string): Generator {
-  return {
-    async generate(req: GenerateRequest): Promise<GenerateResult> {
-      const res = await fetch(`http://127.0.0.1:${PORT}/v1/chat/completions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: MODEL,
-          messages: [
-            { role: 'system', content: req.prompt },
-            { role: 'user', content: task },
-          ],
-          max_tokens: req.maxTokens,
-          temperature: 0.001,
-        }),
-      })
-      if (!res.ok) throw new Error(`engine ${res.status}: ${(await res.text()).slice(0, 300)}`)
-      const json = (await res.json()) as {
-        choices: { message: { content: string }; finish_reason: string }[]
-      }
-      const choice = json.choices[0]!
-      let text = choice.message.content
-      let stop: string | undefined
-      for (const s of req.stops) {
-        const at = text.indexOf(s)
-        if (at >= 0) {
-          text = text.slice(0, at)
-          stop = s
-          break
-        }
-      }
-      return {
-        text,
-        finish: stop === undefined ? (choice.finish_reason as GenerateResult['finish']) : 'stop',
-        ...stop === undefined ? {} : { stop },
-      }
-    },
-  }
-}
+const DEFAULT_CATALOG = fileURLToPath(new URL('../models/capabilities.json', import.meta.url))
+const CATALOG = flag('catalog', DEFAULT_CATALOG)
 
 /** Ask the server what it can actually mount right now. */
 async function liveInventory(): Promise<{ stateIds: string[]; adapterIds: string[] }> {
@@ -103,11 +63,18 @@ async function main(): Promise<void> {
   }
   const readyIds = new Set(ready.map(r => r.card.id))
 
-  const config = {
-    maxTokens: 200,
-    sampling: { temperature: 0, topP: 1 },
-    stops: ['\u0000', '\n\nUser:'],
+  const generator = new LightningClient({
+    baseURL: `http://127.0.0.1:${PORT}`,
+    model: MODEL,
+    loopGuard: true,
+  })
+  const config: HarnessConfig = {
+    ...DEFAULT_HARNESS,
+    thinking: 'off',
+    decisionMaxTokens: 200,
     protocolRetries: 0,
+    blockedRetries: 0,
+    sampling: { ...DEFAULT_HARNESS.sampling, temperature: 0, topP: 1 },
   }
 
   // A task whose capability is not mounted on this server must decline, so the
@@ -129,7 +96,7 @@ async function main(): Promise<void> {
     const decision = await routeCapability({
       task,
       resolved,
-      generator: taskGenerator(task),
+      generator,
       config,
     })
     const got = decision.card?.id ?? 'none'

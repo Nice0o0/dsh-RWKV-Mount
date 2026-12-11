@@ -7,18 +7,16 @@
 // a different tool catalog. This script runs the real renderer, so the captured
 // prefix is byte-identical by construction.
 //
-//   node scripts/capture-prompt.ts --catalog data/live-cards.json \
+//   node scripts/capture-prompt.ts \
 //     --task "Draw a purple hexagon." --out data/prompt-svg.txt
 
 import { writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { DEFAULT_HARNESS } from '../src/core/agent.ts'
-import { parseCardFile } from '../src/core/cards.ts'
 import { renderPrompt, systemPrompt } from '../src/core/prompt.ts'
 
 const { values } = parseArgs({
   options: {
-    catalog: { type: 'string' },
     task: { type: 'string' },
     out: { type: 'string' },
     'tool-names': { type: 'string', default: '[]' },

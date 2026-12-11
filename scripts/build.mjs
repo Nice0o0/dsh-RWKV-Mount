@@ -28,6 +28,10 @@ function loadEsbuild() {
 
 const esbuild = loadEsbuild()
 const only = process.argv[2]
+if (only !== undefined && only !== 'host' && only !== 'client') {
+  console.error(`usage: node scripts/build.mjs [host|client] (got ${JSON.stringify(only)})`)
+  process.exit(2)
+}
 
 if (only !== 'client') {
   await esbuild.build({
@@ -47,7 +51,7 @@ if (only !== 'client') {
 if (only !== 'host') {
   // Browser half in the lazy-CJS factory format the DSH client module system
   // loads: window.__ModuleLoader__.load({ id, factory: (require) => { ... } }).
-  // Only react is shared from the page's module table.
+  // React and @deepseek-ai/cordis stay external and resolve from the page's module table.
   const { name } = JSON.parse(await import('node:fs').then(fs => fs.readFileSync(join(root, 'package.json'), 'utf8')))
   await esbuild.build({
     entryPoints: [join(root, 'src/client/index.tsx')],

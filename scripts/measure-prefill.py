@@ -32,13 +32,14 @@ def count_tokens(text: str, port: int, model: str) -> int | None:
         f"http://127.0.0.1:{port}/v1/tokens/count",
         data=body, headers={"Content-Type": "application/json"})
     try:
-        return int(json.load(urllib.request.urlopen(req, timeout=60))["count"])
-    except (urllib.error.HTTPError, KeyError, ValueError):
+        with urllib.request.urlopen(req, timeout=60) as res:
+            return int(json.load(res)["count"])
+    except (urllib.error.URLError, TimeoutError, KeyError, ValueError, json.JSONDecodeError):
         return None
 
 
 def one_run(text: str, port: int, model: str, max_tokens: int) -> tuple[float, int]:
-    """Returns (seconds to first token, completion tokens)."""
+    """Returns (total wall seconds for prefill + max_tokens decode, completion tokens)."""
     body = json.dumps({
         "model": model,
         "messages": [{"role": "user", "content": text}],
@@ -53,7 +54,8 @@ def one_run(text: str, port: int, model: str, max_tokens: int) -> tuple[float, i
     with urllib.request.urlopen(req, timeout=900) as res:
         payload = json.loads(res.read())
     elapsed = time.perf_counter() - t0
-    used = payload.get("usage", {}).get("completion_tokens", max_tokens)
+    usage = payload.get("usage") or {}
+    used = usage.get("completion_tokens", max_tokens)
     return elapsed, used
 
 
@@ -63,8 +65,8 @@ def main() -> None:
     ap.add_argument("--port", type=int, default=8010)
     ap.add_argument("--sizes", default="128,512,2048,8192")
     ap.add_argument("--repeat", type=int, default=3)
-    ap.add_argument("--decode", type=int, default=32,
-                    help="decode tokens per run; subtracted to isolate prefill")
+    ap.add_argument("--decode", type=int, default=1,
+                    help="max_tokens per run (default 1 so wall time approximates prefill)")
     args = ap.parse_args()
 
     print(f"model {args.model}")

@@ -150,7 +150,7 @@ export async function startMock(options: MockOptions = {}): Promise<MockHandle> 
       const { reply, noStop } = scriptedReply(contents[0] ?? '', scripts, fallback)
       if (body.stream !== true) {
         json(response, 200, {
-          choices: [{ index: 0, delta: { content: reply }, finish_reason: noStop ? 'length' : 'stop' }],
+          choices: [{ index: 0, message: { content: reply }, delta: { content: reply }, finish_reason: noStop ? 'length' : 'stop' }],
           usage: { prompt_tokens: 100, completion_tokens: 10 },
         })
         return

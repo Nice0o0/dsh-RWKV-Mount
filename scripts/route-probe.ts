@@ -9,6 +9,7 @@
 //   node scripts/route-probe.ts http://127.0.0.1:8000 <model-id> [--catalog path] [--no-think]
 
 import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { LightningClient } from '../src/backend/lightning.ts'
 import { DEFAULT_HARNESS } from '../src/core/agent.ts'
@@ -30,7 +31,7 @@ if (!baseURL || !model) {
   process.exit(2)
 }
 
-const catalogPath = values.catalog ?? new URL('../examples/capabilities.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
+const catalogPath = values.catalog ?? fileURLToPath(new URL('../models/capabilities.json', import.meta.url))
 let cards
 try {
   cards = parseCardFile(JSON.parse(readFileSync(catalogPath, 'utf8')))

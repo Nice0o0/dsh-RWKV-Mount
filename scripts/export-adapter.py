@@ -16,10 +16,8 @@ wrote.
 """
 
 import argparse
-import io
 import json
 import os
-import shutil
 import tempfile
 import zipfile
 
@@ -106,7 +104,8 @@ def main() -> None:
     before = os.path.getsize(src)
     after = os.path.getsize(args.out)
     print(f"{len(state)} tensors  {before / 1e6:.1f} MB -> {after / 1e6:.1f} MB  {args.out}")
-    print(f"  base fingerprint: {json.loads(manifest)['base_fingerprint'][:16]}")
+    fp = json.loads(manifest).get('base_fingerprint', '')
+    print(f"  base fingerprint: {fp[:16] if fp else '(none)'}")
 
 
 if __name__ == '__main__':
