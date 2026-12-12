@@ -95,6 +95,8 @@ RWKV_CUDA_GRAPH=1 ./rwkv_infer_server \
 
 （Windows PowerShell 下为 `$env:RWKV_CUDA_GRAPH = "1"; .\rwkv_infer_server.exe --model-path ... --vocab-path .\rwkv_vocab_v20230424.txt --host 127.0.0.1 --port 8000`；支持 `.pth` 和 `rwkv_quantize` 生成的 `.rwkvq` 量化权重。）
 
+> **非 NVIDIA 显卡**：`RWKV-Infer4CUDA` 仅支持 NVIDIA CUDA；非 N 卡（如 AMD GPU / ROCm）请改用上游 **[rwkv_lightning_cuda](https://github.com/Alic-Li/rwkv_lightning_cuda)** 作为推理后端（`-DRWKV_GPU_BACKEND=HIP` 从源码构建，详见上游 [HIP 文档](https://github.com/Alic-Li/rwkv_lightning_cuda/blob/main/hip/doc/README.zh-CN.md)），启动后的接口与下方注册命令完全一致。
+
 ### 2. 注册能力文件
 
 **g1m 2.9B**（与 `models/capabilities.json` 对应）：

@@ -99,6 +99,8 @@ RWKV_CUDA_GRAPH=1 ./rwkv_infer_server \
 ```
 
 > 7.2B 或显存紧张时，可以先用压缩包里自带的 `rwkv_quantize` 转成 W8A16 `.rwkvq`（`./rwkv_quantize model.pth model_w8.rwkvq`）再启动（manifest 指纹沿用源权重，adapter 照常匹配）。
+>
+> **非 NVIDIA 显卡（例如 AMD GPU / ROCm）**：`RWKV-Infer4CUDA` 为纯 CUDA 后端（仅支持 NVIDIA `sm_75` 及以上显卡）。非 N 卡用户请改用上游 **[rwkv_lightning_cuda](https://github.com/Alic-Li/rwkv_lightning_cuda)** 作为推理后端（支持以 `-DRWKV_GPU_BACKEND=HIP` 从源码构建 AMD ROCm/HIP 后端，详见上游 [HIP 文档](https://github.com/Alic-Li/rwkv_lightning_cuda/blob/main/hip/doc/README.zh-CN.md)）。其 HTTP 接口、默认端口及 `state_id` / `adapter_id` 热挂载协议与本插件完全兼容，后续步骤无需改动。
 
 ### 3. 加载能力文件
 

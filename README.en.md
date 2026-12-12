@@ -98,6 +98,8 @@ RWKV_CUDA_GRAPH=1 ./rwkv_infer_server \
 ```
 
 > Tip: for 7.2B or tight VRAM, quantize offline to W8A16 with the bundled `rwkv_quantize` (`./rwkv_quantize model.pth model_w8.rwkvq`); the source fingerprint is preserved so BF16-trained adapters still match.
+>
+> **Non-NVIDIA GPUs (e.g., AMD ROCm/HIP):** `RWKV-Infer4CUDA` is a pure CUDA backend (NVIDIA `sm_75`+ only). On non-NVIDIA hardware such as AMD GPUs, use upstream **[rwkv_lightning_cuda](https://github.com/Alic-Li/rwkv_lightning_cuda)** as the inference backend instead — build from source with `-DRWKV_GPU_BACKEND=HIP` (see its [HIP documentation](https://github.com/Alic-Li/rwkv_lightning_cuda/blob/main/hip/doc/README.md)). Its HTTP API, default port, and per-request `state_id` / `adapter_id` mounting protocol are 100% compatible with this plugin, so all remaining steps stay the same.
 
 ### 3. Load the capabilities
 
